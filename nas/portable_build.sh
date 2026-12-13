@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 组装 Pure Live 电脑便携包（无 NAS 的 Windows 电脑直跑 Web 端）。
+# 组装 Focus Live 电脑便携包（无 NAS 的 Windows 电脑直跑 Web 端）。
 #
 # 前置（产物已就绪）：
 #   cd nas/server && npm run build     # tsc 编译（含 PURE_LIVE_WEBUI_DIR 静态托管）
@@ -7,13 +7,13 @@
 #   node.exe 就绪（默认取 E:/codex/tools/node/node-v20.18.1-win-x64/node.exe，
 #   可用 PORTABLE_NODE env 覆盖）
 #
-# 产出：E:/codex/purelive-portable/pure_live_portable/
+# 产出：E:/codex/focuslive-portable/focus_live_portable/
 #   node/node.exe  server/{dist,node_modules(仅生产依赖)}  webui/  data/  启动.bat  使用说明.txt
 # 启动.bat / 使用说明.txt 由本脚本生成，避免编码问题。
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="${PORTABLE_OUT:-/e/codex/purelive-portable/pure_live_portable}"
+OUT="${PORTABLE_OUT:-/e/codex/focuslive-portable/focus_live_portable}"
 NODE_EXE="${PORTABLE_NODE:-/e/codex/tools/node/node-v20.18.1-win-x64/node.exe}"
 PORT="${PORT:-8090}"
 
@@ -37,14 +37,14 @@ fi
 # 启动脚本（ASCII only，避免 bat 中文乱码）
 cat > "$OUT/启动.bat" <<BAT
 @echo off
-rem Pure Live portable launcher (ASCII only to avoid codepage issues)
+rem Focus Live portable launcher (ASCII only to avoid codepage issues)
 cd /d "%~dp0"
 set "PURE_LIVE_DATA_DIR=%~dp0data"
 set "PURE_LIVE_WEBUI_DIR=%~dp0webui"
 set "PORT=$PORT"
 if not exist "%PURE_LIVE_DATA_DIR%" mkdir "%PURE_LIVE_DATA_DIR%"
 echo ============================================
-echo  Pure Live Web (portable)  http://localhost:$PORT
+echo  Focus Live Web (portable)  http://localhost:$PORT
 echo  Data folder: %PURE_LIVE_DATA_DIR%
 echo  Close this window to stop the server.
 echo ============================================
@@ -54,11 +54,11 @@ pause
 BAT
 
 cat > "$OUT/使用说明.txt" <<TXT
-Pure Live 电脑便携版使用说明
+Focus Live 电脑便携版使用说明
 ================================
 
 这是什么：
-一个不需要 NAS 的电脑版 Pure Live 服务。解压即用，双击「启动.bat」，
+一个不需要 NAS 的电脑版 Focus Live 服务。解压即用，双击「启动.bat」，
 浏览器自动打开 http://localhost:$PORT ，功能和 NAS 版 Web 端完全一致
 （五平台观看、弹幕、关注同步、屏蔽、测速等）。
 

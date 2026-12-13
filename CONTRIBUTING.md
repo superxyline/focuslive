@@ -1,6 +1,6 @@
 # 参与贡献
 
-感谢为 Pure Live 提交修复、功能、测试或文档。仓库以 `master` 为集成分支，GitHub Actions 仅作为手动兜底，主要验证在本机完成。
+感谢为 Focus Live 提交修复、功能、测试或文档。仓库以 `master` 为集成分支，GitHub Actions 仅作为手动兜底，主要验证在本机完成。
 
 ## 开始之前
 

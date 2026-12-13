@@ -1,4 +1,4 @@
-name: PureLive Release Build
+name: FocusLive Release Build
 
 
 on:
@@ -221,24 +221,24 @@ jobs:
 
           cp \
             "$APK_DIR/app-arm64-v8a-release.apk" \
-            "PureLive-${VERSION}-arm64-v8a-release.apk"
+            "FocusLive-${VERSION}-arm64-v8a-release.apk"
 
           cp \
             "$APK_DIR/app-armeabi-v7a-release.apk" \
-            "PureLive-${VERSION}-armeabi-v7a-release.apk"
+            "FocusLive-${VERSION}-armeabi-v7a-release.apk"
 
           cp \
             "$APK_DIR/app-x86_64-release.apk" \
-            "PureLive-${VERSION}-x86_64-release.apk"
+            "FocusLive-${VERSION}-x86_64-release.apk"
 
       - name: Upload Android artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: pure-live-android
           path: |
-            PureLive-*-arm64-v8a-release.apk
-            PureLive-*-armeabi-v7a-release.apk
-            PureLive-*-x86_64-release.apk
+            FocusLive-*-arm64-v8a-release.apk
+            FocusLive-*-armeabi-v7a-release.apk
+            FocusLive-*-x86_64-release.apk
           if-no-files-found: error
           retention-days: 3
 
@@ -407,7 +407,7 @@ jobs:
 
           Copy-Item `
             $EXE_FILE.FullName `
-            "PureLive-$VERSION-windows-x64-setup.exe" `
+            "FocusLive-$VERSION-windows-x64-setup.exe" `
             -Force
 
           $MSIX_FILE = Get-ChildItem `
@@ -423,7 +423,7 @@ jobs:
 
           Copy-Item `
             $MSIX_FILE.FullName `
-            "PureLive-$VERSION-windows-x64.msix" `
+            "FocusLive-$VERSION-windows-x64.msix" `
             -Force
 
       - name: Upload Windows artifacts
@@ -431,8 +431,8 @@ jobs:
         with:
           name: pure-live-windows
           path: |
-            PureLive-*-windows-x64-setup.exe
-            PureLive-*-windows-x64.msix
+            FocusLive-*-windows-x64-setup.exe
+            FocusLive-*-windows-x64.msix
           if-no-files-found: error
           retention-days: 3
 
@@ -512,13 +512,13 @@ jobs:
           VERSION="${{ steps.version.outputs.artifact_version }}"
           tar \
             -C build/linux/x64/release/bundle \
-            -czf PureLive-${VERSION}-linux-x64.tar.gz \
+            -czf FocusLive-${VERSION}-linux-x64.tar.gz \
             .
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: pure-live-linux-x64
-          path: PureLive-*-linux-x64.tar.gz
+          path: FocusLive-*-linux-x64.tar.gz
           if-no-files-found: error
           retention-days: 3
 
@@ -636,7 +636,7 @@ jobs:
             --sequesterRsrc \
             --keepParent \
             "$app_path" \
-            "PureLive-${VERSION}-macos-universal.zip"
+            "FocusLive-${VERSION}-macos-universal.zip"
 
       - name: Build macOS DMG
         if: ${{ (github.event_name == 'push' && !startsWith(github.ref_name, 'stage-ios-')) || inputs.build_macos }}
@@ -646,11 +646,11 @@ jobs:
           app_path="${{ steps.macos_app.outputs.app_path }}"
 
           hdiutil create \
-            -volname "PureLive" \
+            -volname "FocusLive" \
             -srcfolder "$app_path" \
             -ov \
             -format UDZO \
-            "PureLive-${VERSION}-macos-universal.dmg"
+            "FocusLive-${VERSION}-macos-universal.dmg"
 
       - name: Verify macOS packages
         if: ${{ (github.event_name == 'push' && !startsWith(github.ref_name, 'stage-ios-')) || inputs.build_macos }}
@@ -658,21 +658,21 @@ jobs:
         run: |
           VERSION="${{ steps.version.outputs.artifact_version }}"
 
-          test -f "PureLive-${VERSION}-macos-universal.zip"
-          test -f "PureLive-${VERSION}-macos-universal.dmg"
+          test -f "FocusLive-${VERSION}-macos-universal.zip"
+          test -f "FocusLive-${VERSION}-macos-universal.dmg"
 
           echo "=== macOS packages ==="
           ls -lh \
-            "PureLive-${VERSION}-macos-universal.zip" \
-            "PureLive-${VERSION}-macos-universal.dmg"
+            "FocusLive-${VERSION}-macos-universal.zip" \
+            "FocusLive-${VERSION}-macos-universal.dmg"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: ${{ (github.event_name == 'push' && !startsWith(github.ref_name, 'stage-ios-')) || inputs.build_macos }}
         with:
           name: pure-live-macos
           path: |
-            PureLive-*-macos-universal.zip
-            PureLive-*-macos-universal.dmg
+            FocusLive-*-macos-universal.zip
+            FocusLive-*-macos-universal.dmg
           if-no-files-found: error
           retention-days: 3
 
@@ -699,13 +699,13 @@ jobs:
             --sequesterRsrc \
             --keepParent \
             build/ios/iphoneos/Runner.app \
-            "PureLive-${VERSION}-ios-arm64-unsigned-app.zip"
+            "FocusLive-${VERSION}-ios-arm64-unsigned-app.zip"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ github.event_name == 'push' || inputs.build_ios }}
         with:
           name: pure-live-ios-unsigned-app
-          path: PureLive-*-ios-arm64-unsigned-app.zip
+          path: FocusLive-*-ios-arm64-unsigned-app.zip
           if-no-files-found: error
           retention-days: 3
 
@@ -789,7 +789,7 @@ jobs:
         run: |
           cat << 'EOF' > release_body.txt
 
-          # 纯粹直播 ${{ inputs.release_tag }}
+          # 专注直播 ${{ inputs.release_tag }}
 
           |版本|下载地址|
           |---|---|

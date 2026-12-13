@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>专注直播 · Focus Live</b><br>
-  <sub>原「纯粹直播（纯净版）」，仅更名：包名与本地数据不变，可直接覆盖升级</sub>
+  <sub>原「纯粹直播（纯净版）」；2026-12 起项目名统一为 Focus Live —— 包名与本地数据不变，可直接覆盖升级</sub>
 </p>
 
 <p align="center">
@@ -14,22 +14,22 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/superxyline/purelive/releases/latest"><b>下载安装</b></a> ·
+  <a href="https://github.com/superxyline/focuslive/releases/latest"><b>下载安装</b></a> ·
   <a href="#快速开始"><b>快速开始</b></a> ·
   <a href="#功能列表"><b>功能列表</b></a> ·
   <a href="#服务端部署-nas--云服务器--windows-电脑"><b>服务端部署</b></a> ·
   <a href="#常见问题"><b>常见问题</b></a> ·
   <a href="https://github.com/liuchuancong/pure_live"><b>上游仓库</b></a> ·
-  <a href="https://gitee.com/superxyline/purelive">Gitee 镜像</a>
+  <a href="https://gitee.com/superxyline/focuslive">Gitee 镜像</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/superxyline/purelive/releases/latest"><img src="https://img.shields.io/github/v/release/superxyline/purelive?color=7F77DD&label=%E6%AD%A3%E5%BC%8F%E7%89%88" alt="Latest release"></a>
-  <a href="https://github.com/superxyline/purelive/releases"><img src="https://img.shields.io/badge/Android-7.0%2B-3DDC84" alt="Android 7.0+"></a>
+  <a href="https://github.com/superxyline/focuslive/releases/latest"><img src="https://img.shields.io/github/v/release/superxyline/focuslive?color=7F77DD&label=%E6%AD%A3%E5%BC%8F%E7%89%88" alt="Latest release"></a>
+  <a href="https://github.com/superxyline/focuslive/releases"><img src="https://img.shields.io/badge/Android-7.0%2B-3DDC84" alt="Android 7.0+"></a>
   <img src="https://img.shields.io/badge/CPU-arm64%20%7C%20v7a%20%7C%20x86__64-3C3489" alt="arm64 | v7a | x86_64">
   <img src="https://img.shields.io/badge/%E7%9B%B4%E6%92%AD%E5%B9%B3%E5%8F%B0-5-534AB7" alt="5 platforms">
   <img src="https://img.shields.io/badge/license-AGPL--3.0-6A62C9" alt="AGPL-3.0 license">
-  <a href="https://github.com/superxyline/purelive/stargazers"><img src="https://img.shields.io/github/stars/superxyline/purelive?style=flat&color=EA4AAA" alt="Stars"></a>
+  <a href="https://github.com/superxyline/focuslive/stargazers"><img src="https://img.shields.io/github/stars/superxyline/focuslive?style=flat&color=EA4AAA" alt="Stars"></a>
 </p>
 
 <table>
@@ -88,7 +88,7 @@
 
 ### 安装
 
-从 [GitHub Releases](https://github.com/superxyline/purelive/releases/latest)（国内可用 [Gitee Releases](https://gitee.com/superxyline/purelive/releases)）按设备下载对应包：
+从 [GitHub Releases](https://github.com/superxyline/focuslive/releases/latest)（国内可用 [Gitee Releases](https://gitee.com/superxyline/focuslive/releases)）按设备下载对应包：
 
 | 安装包 | 适合设备 |
 | --- | --- |
@@ -107,7 +107,7 @@
 ### 自编译
 
 ```bash
-git clone https://gitee.com/superxyline/purelive.git && cd purelive
+git clone https://gitee.com/superxyline/focuslive.git && cd focuslive
 flutter pub get
 flutter analyze --no-pub                                  # 构建门禁：lib/ 零 error
 flutter build apk --release --target-platform android-arm64
@@ -240,7 +240,7 @@ flutter build apk --release --target-platform android-arm64
 
 | 形态 | 适合谁 | 部署方式 | 访问令牌 |
 | --- | --- | --- | --- |
-| **NAS（飞牛 fpk）** | 飞牛 OS 用户 | 应用中心手动安装 `nas/fnos/purelive.fpk` | 局域网可不设 |
+| **NAS（飞牛 fpk）** | 飞牛 OS 用户 | 应用中心手动安装 `nas/fnos/focuslive.fpk` | 局域网可不设 |
 | **NAS（其他）** | 群晖 / unRAID 等 | Docker Compose（`nas/deploy/`） | 局域网可不设 |
 | **云服务器** | 公网随时随地 | Docker Compose 或 systemd（[nas/DEPLOY_CLOUD.md](nas/DEPLOY_CLOUD.md)） | **必设** `PURE_LIVE_TOKEN` + 建议 HTTPS |
 | **Windows 电脑** | 没 NAS、临时本机用 | 绿色便携包（`nas/portable_build.sh`） | 可不设（本机） |
@@ -250,7 +250,7 @@ flutter build apk --release --target-platform android-arm64
 ### Docker Compose 一条命令
 
 ```bash
-git clone https://gitee.com/superxyline/purelive.git && cd purelive/nas/deploy
+git clone https://gitee.com/superxyline/focuslive.git && cd focuslive/nas/deploy
 cp .env.example .env                 # 可选：改端口 / 令牌 / 镜像源
 docker compose up -d --build         # 用户不在 docker 组时加 sudo
 ```
@@ -274,7 +274,7 @@ docker compose up -d --build         # 用户不在 docker 组时加 sudo
 
 ### 飞牛 OS 原生应用（fpk）
 
-飞牛用户免 Docker：应用中心手动安装 `nas/fnos/purelive.fpk`（包内自带 Node 运行时），桌面点开即 Web 端，功能与 Docker 版一致；数据落在应用数据目录，卸载保留。
+飞牛用户免 Docker：应用中心手动安装 `nas/fnos/focuslive.fpk`（包内自带 Node 运行时），桌面点开即 Web 端，功能与 Docker 版一致；数据落在应用数据目录，卸载保留。
 
 ### Windows 便携版
 

@@ -57,7 +57,7 @@ jobs:
           grep -F "versionName='$version_name'" <<<"$badging"
           grep -F "native-code: 'arm64-v8a'" <<<"$badging"
           $build_tools/apksigner verify --verbose --print-certs "$apk"
-          output="PureLive-$artifact_version-arm64-v8a-release.apk"
+          output="FocusLive-$artifact_version-arm64-v8a-release.apk"
           mv "$apk" "$output"
           sha256sum "$output" | sed 's/  / */' > ANDROID_SHA256SUM.txt
           echo "apk=$output" >> "$GITHUB_OUTPUT"
@@ -75,6 +75,6 @@ jobs:
             gh release upload "$TAG" "$APK" ANDROID_SHA256SUM.txt --clobber --repo "$GITHUB_REPOSITORY"
           else
             gh release create "$TAG" "$APK" ANDROID_SHA256SUM.txt \
-              --target "$TARGET_SHA" --title "Pure Live $TAG" \
+              --target "$TARGET_SHA" --title "Focus Live $TAG" \
               --notes-file RELEASE_NOTES.md --repo "$GITHUB_REPOSITORY"
           fi

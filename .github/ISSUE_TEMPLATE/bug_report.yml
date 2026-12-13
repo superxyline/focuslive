@@ -10,7 +10,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Pure Live 版本
+      label: Focus Live 版本
       description: 例如 v2.0.23 或 master 提交 SHA
     validations:
       required: true

@@ -14,7 +14,7 @@ class AboutPage extends StatefulWidget {
 }
 
 class _AboutPageState extends State<AboutPage> {
-  static const String kProjectUrl = 'https://gitee.com/superxyline/purelive';
+  static const String kProjectUrl = 'https://gitee.com/superxyline/focuslive';
   String _version = '';
 
   @override

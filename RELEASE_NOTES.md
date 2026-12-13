@@ -49,7 +49,7 @@
 - **虎牙**：`gid` 四态兼容、`4K` / `4K HDR` 档位剔除；
 - **WebUI**：取流失败直接展示平台真实原因，不再只显示 "Internal Server Error"。
 
-资产：`purelive-1.0.2.fpk`（飞牛应用中心手动安装，覆盖升级保留数据）、`pure_live_portable_1.0.2.zip`（Windows 解压即用）。Docker / 云服务器不用换包，`git pull && docker compose up -d --build` 就地生效。
+资产：`focuslive-1.0.2.fpk`（飞牛应用中心手动安装，覆盖升级保留数据）、`focus_live_portable_1.0.2.zip`（Windows 解压即用）。Docker / 云服务器不用换包，`git pull && docker compose up -d --build` 就地生效。
 
 > **发布节奏**：服务端三端**不跟随每个 App 小版本更新**，只在大功能或取流协议变更时统一发版；日常修复以安卓 App 为先。
 

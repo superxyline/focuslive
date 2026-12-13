@@ -88,7 +88,7 @@ jobs:
         with:
           name: pure-live-android
           path: |
-            local-artifacts/*/PureLive-*-arm64-v8a-release.apk
+            local-artifacts/*/FocusLive-*-arm64-v8a-release.apk
             local-artifacts/*/BUILD_METADATA.json
             local-artifacts/*/SHA256SUMS.txt
           if-no-files-found: error
@@ -150,7 +150,7 @@ jobs:
           artifact_version="${full_version/+/-}"
           output="local-artifacts/$artifact_version"
           mkdir -p "$output"
-          apk="PureLive-$artifact_version-arm64-v8a-release.apk"
+          apk="FocusLive-$artifact_version-arm64-v8a-release.apk"
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$output/$apk"
           cat > "$output/BUILD_METADATA.json" <<EOF
           {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 组装并打包 Pure Live 飞牛 FPK。
+# 组装并打包 Focus Live 飞牛 FPK。
 #
 # 流程:
 #   1. (缺产物时) 构建 server(tsc) 与 webui(vite)
@@ -9,7 +9,7 @@
 #   5. repack: 把 app/ui 复制到 fpk 外层顶层 ui/ —— 移动端应用中心不解
 #      app.tgz, 不 repack 手机上图标是灰占位
 #
-# 产出: nas/fnos/purelive.fpk
+# 产出: nas/fnos/focuslive.fpk
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -66,8 +66,8 @@ trap 'rm -rf "${REPACK}" 2>/dev/null || true' EXIT
 tar -xzf "$FPK" -C "$REPACK"
 cp -r "$APP_DIR/ui" "$REPACK/ui"
 tar -C "$REPACK" -czf "$FPK" .
-mv "$FPK" "${FNOS_DIR}/purelive.fpk"
+mv "$FPK" "${FNOS_DIR}/focuslive.fpk"
 
-echo "fpk ready: ${FNOS_DIR}/purelive.fpk"
-tar -tzf "${FNOS_DIR}/purelive.fpk" | grep -v '^app.tgz$' | grep -v '^\./$' | sort
-du -sh "${FNOS_DIR}/purelive.fpk"
+echo "fpk ready: ${FNOS_DIR}/focuslive.fpk"
+tar -tzf "${FNOS_DIR}/focuslive.fpk" | grep -v '^app.tgz$' | grep -v '^\./$' | sort
+du -sh "${FNOS_DIR}/focuslive.fpk"

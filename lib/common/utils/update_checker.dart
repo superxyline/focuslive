@@ -17,8 +17,8 @@ import 'package:pure_live/common/index.dart';
 /// build 号；「忽略此版本」也复用 `updateIgnoredBuild` 存这个编码值，口径一致。
 /// 任何网络异常都静默忽略，不打扰使用。
 class UpdateChecker {
-  static const String projectUrl = 'https://gitee.com/superxyline/purelive';
-  static const String releasesApi = 'https://gitee.com/api/v5/repos/superxyline/purelive/releases/latest';
+  static const String projectUrl = 'https://gitee.com/superxyline/focuslive';
+  static const String releasesApi = 'https://gitee.com/api/v5/repos/superxyline/focuslive/releases/latest';
   static const String _pubspecUrl = '$projectUrl/raw/custom/pubspec.yaml';
 
   /// 远端最新发行版版本号（如 `2.3.5`），未检查或检查失败时为空

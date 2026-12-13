@@ -9,7 +9,7 @@
 
 ```bash
 # 1. 拉取代码
-git clone https://gitee.com/superxyline/purelive.git && cd purelive/nas
+git clone https://gitee.com/superxyline/focuslive.git && cd focuslive/nas
 
 # 2. 构建前端产物（本机或服务器上执行，需要 Node 20+）
 cd webui && npm ci && npm run build && cd ..
@@ -32,7 +32,7 @@ docker compose up -d --build
 
 ```bash
 # 依赖：Node 20+ 与 nginx（或 caddy）
-git clone https://gitee.com/superxyline/purelive.git && cd purelive/nas
+git clone https://gitee.com/superxyline/focuslive.git && cd focuslive/nas
 cd server  && npm ci && npm run build
 cd ../webui && npm ci && npm run build
 

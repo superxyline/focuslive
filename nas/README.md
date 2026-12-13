@@ -56,7 +56,7 @@ docker compose down               # 停止（数据保留在 ./data）
 ### 架构（单容器）
 
 ```
-浏览器 ──> purelive 容器（Node/Fastify，端口 8080 → 宿主机 8090）
+浏览器 ──> focuslive 容器（Node/Fastify，端口 8080 → 宿主机 8090）
              ├── /             WebUI 静态资源（镜像内 vite 构建，SPA 回退）
              ├── /api/sites/:p/...          五平台 API 聚合（B站 WBI、斗鱼 ub98484234、抖音 a-bogus、虎牙 anticode 签名在服务端执行）
              ├── /api/danmaku/:p/:roomId    弹幕 WebSocket 代理（B站 brotli、斗鱼 STT、虎牙 Tars、抖音 protobuf → 统一 JSON）
@@ -77,7 +77,7 @@ cd nas/webui && npm run dev     # 5173 端口，/api 代理到本机 8090
 
 ### 飞牛 fnOS 原生应用（fpk，免 Docker）
 
-飞牛用户可不装 Docker：应用中心「手动安装」上传 [`nas/fnos/purelive.fpk`](fnos/)（约 39MB，内置 Linux Node20 运行时与全部生产依赖），装完桌面点 **Pure Live** 图标打开 `http://<NAS-IP>:8090`。
+飞牛用户可不装 Docker：应用中心「手动安装」上传 [`nas/fnos/focuslive.fpk`](fnos/)（约 36MB，内置 Linux Node20 运行时与全部生产依赖），装完桌面点 **Focus Live 直播** 图标打开 `http://<NAS-IP>:8090`。
 
 - 数据（加密 cookie、关注同步、日志）落在应用数据目录 `var/data/`，卸载应用也保留；备份即拷该目录；
 - 可选访问令牌：数据目录 `env` 文件里 `PURE_LIVE_TOKEN=` 填值后在应用中心重启生效（对应下文 WebUI 令牌弹窗 / `x-api-token` 头）；

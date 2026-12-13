@@ -1,6 +1,6 @@
 appname=purelive
 version=1.0.2
-display_name=Pure Live 直播
+display_name=Focus Live 直播
 desc=五平台直播聚合 Web 端: 观看/弹幕/关注同步/弹幕回看, 内置取流签名与弹幕代理服务
 maintainer=superxyline
 maintainer_url=https://github.com/superxyline

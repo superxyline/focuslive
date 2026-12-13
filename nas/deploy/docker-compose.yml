@@ -1,4 +1,4 @@
-# Pure Live 一键部署（单容器：WebUI + API 同源）
+# Focus Live 一键部署（单容器：WebUI + API 同源）
 #
 #   cd nas/deploy
 #   cp .env.example .env      # 按需改端口/令牌
@@ -8,7 +8,7 @@
 # 宿主机不需要装 Node/npm，也不需要手动 npm run build。
 
 services:
-  purelive:
+  focuslive:
     build:
       # 上下文取仓库根目录：Dockerfile 要同时拷 nas/webui 与 nas/server
       context: ../..
@@ -18,8 +18,8 @@ services:
         NODE_IMAGE: ${NODE_IMAGE:-node:20-alpine}
         # 国内默认走 npmmirror；海外或想用官方源改成 https://registry.npmjs.org
         NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
-    image: purelive-nas:${IMAGE_TAG:-latest}
-    container_name: purelive
+    image: focuslive-nas:${IMAGE_TAG:-latest}
+    container_name: focuslive
     restart: unless-stopped
     ports:
       # 宿主机端口 : 容器内 8080
