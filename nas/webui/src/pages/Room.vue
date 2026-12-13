@@ -586,8 +586,16 @@ function startPlay() {
 }
 
 async function loadQualities() {
-  const r = await api.playUrls(platform, roomId);
-  qualities.value = r.qualities || [];
+  try {
+    const r = await api.playUrls(platform, roomId);
+    qualities.value = r.qualities || [];
+  } catch (e) {
+    // 平台主动拒绝下发流（大会员专属 / 封禁 / 需密码 / 轮播 / 未开播）时，
+    // 服务端会把真实原因放在 error 字段里——直接展示，别再报笼统的读取失败。
+    playError.value = String(e?.message || e);
+    playerLoading.value = false;
+    return;
+  }
   if (!qualities.value.length) {
     playError.value = '房间未开播或读取清晰度失败';
     playerLoading.value = false;
@@ -615,8 +623,15 @@ async function sortUrlsBySpeed() {
 
 async function loadUrls() {
   const codec = platform === 'bilibili' && preferHevc.value ? 'hevc' : undefined;
-  const r = await api.playUrls(platform, roomId, quality.value, codec);
-  urls.value = r.urls || [];
+  try {
+    const r = await api.playUrls(platform, roomId, quality.value, codec);
+    urls.value = r.urls || [];
+  } catch (e) {
+    urls.value = [];
+    playError.value = String(e?.message || e);
+    playerLoading.value = false;
+    return;
+  }
   if (!urls.value.length) { playError.value = '未获取到播放地址'; playerLoading.value = false; return; }
   if (platform === 'bilibili' && urls.value.length > 1) await sortUrlsBySpeed();
   lineIndex.value = 0;

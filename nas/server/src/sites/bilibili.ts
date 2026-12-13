@@ -561,37 +561,45 @@ class BiliBiliSite implements Site {
   }
 
   async getPlayQualites(roomId: string): Promise<LivePlayQualityJson[]> {
-    const result = await getJson(
-      'https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo',
-      { room_id: roomId, protocol: '0,1', format: '0,1,2', codec: '0,1', platform: 'html5', dolby: 5 },
-      await getHeader(),
-    );
+    const result = await fetchPlayInfo(roomId);
+    const playUrl = playUrlPayload(result)!;
     const qualitiesMap = new Map<number, string>();
-    for (const item of result['data']?.['playurl_info']?.['playurl']?.['g_qn_desc'] ?? []) {
-      qualitiesMap.set(Number.parseInt(String(item['qn'] ?? 0), 10) || 0, String(item['desc'] ?? ''));
+    for (const item of playUrl?.['g_qn_desc'] ?? []) {
+      qualitiesMap.set(Number.parseInt(String(item?.['qn'] ?? 0), 10) || 0, String(item?.['desc'] ?? ''));
     }
-    const qualities: LivePlayQualityJson[] = [];
-    const acceptQn = result['data']?.['playurl_info']?.['playurl']?.['stream']?.[0]?.['format']?.[0]?.['codec']?.[0]?.['accept_qn'] ?? [];
-    let sort = 0;
-    for (const item of acceptQn) {
-      const qn = Number(item);
-      qualities.push({ quality: qualitiesMap.get(qn) ?? '未知清晰度', data: qn, sort: sort++ });
+    // accept_qn 按编码/格式分组返回且各组不一致，取全部组的并集，
+    // 避免只读 codec[0] 漏掉某编码独有的档位（如 av1 的 4K/2K）。
+    const qnSet = new Set<number>();
+    for (const streamItem of playUrl?.['stream'] ?? []) {
+      for (const formatItem of streamItem?.['format'] ?? []) {
+        for (const codecItem of formatItem?.['codec'] ?? []) {
+          for (const value of codecItem?.['accept_qn'] ?? []) {
+            const qn = Number.parseInt(String(value), 10) || 0;
+            if (qn > 0) qnSet.add(qn);
+          }
+        }
+      }
     }
-    return qualities;
+    const sortedQn = [...qnSet].sort((a, b) => b - a);
+    return sortedQn.map((qn, index) => ({
+      quality: qualitiesMap.get(qn) ?? '未知清晰度',
+      data: qn,
+      sort: index,
+    }));
   }
 
   async getPlayUrls(roomId: string, quality: string, codec?: string): Promise<string[]> {
     const header = await getHeader();
-    const baseUrl = 'https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo';
-    const baseParams = { room_id: roomId, protocol: '0,1', format: '0,1,2', codec: '0,1', platform: 'html5', dolby: 5 } as const;
+    const descResult = await fetchPlayInfo(roomId);
+    const descPlayUrl = playUrlPayload(descResult)!;
 
     // 路由传回的是 quality 名称（Dart 里 quality.data 为 qn），先反查 qn。
-    const descResult = await getJson(baseUrl, { ...baseParams }, header);
-    const qualitiesMap = new Map<string, number>();
-    for (const item of descResult['data']?.['playurl_info']?.['playurl']?.['g_qn_desc'] ?? []) {
-      qualitiesMap.set(String(item['desc'] ?? ''), Number.parseInt(String(item['qn'] ?? 0), 10) || 0);
+    let qn: number | undefined;
+    for (const item of descPlayUrl?.['g_qn_desc'] ?? []) {
+      if (String(item?.['desc'] ?? '') === quality) {
+        qn = Number.parseInt(String(item?.['qn'] ?? 0), 10) || 0;
+      }
     }
-    let qn = qualitiesMap.get(quality);
     if (qn === undefined && /^\d+$/.test(quality)) {
       qn = Number.parseInt(quality, 10);
     }
@@ -599,36 +607,48 @@ class BiliBiliSite implements Site {
       throw new Error(`bilibili unknown quality: ${quality}`);
     }
 
-    const result = await getJson(baseUrl, { ...baseParams, qn }, header);
+    const result = await fetchPlayInfo(roomId, qn);
+    const playUrl = playUrlPayload(result)!;
 
-    // 展开 协议(stream)→格式(format)→编码(codec)→CDN(host) 全部组合。
-    const entries: { url: string; codec: string; host: string; format: string }[] = [];
-    const streamList = result['data']?.['playurl_info']?.['playurl']?.['stream'] ?? [];
-    for (const streamItem of streamList) {
-      for (const formatItem of streamItem['format'] ?? []) {
-        const format = String(formatItem['format_name'] ?? '').toLowerCase();
-        for (const codecItem of formatItem['codec'] ?? []) {
-          const baseUrlStr = String(codecItem['base_url'] ?? '');
-          const codec = String(codecItem['codec_name'] ?? '').toLowerCase();
-          for (const urlItem of codecItem['url_info'] ?? []) {
-            const host = String(urlItem['host'] ?? '');
-            entries.push({ url: `${host}${baseUrlStr}${urlItem['extra'] ?? ''}`, codec, host, format });
+    // 展开 协议(stream)→格式(format)→编码(codec)→CDN(host) 全部组合，
+    // 保留实际档位：匿名/风控时服务端会把请求档降成低档。
+    const entries: { url: string; codec: string; host: string; format: string; currentQn: number }[] = [];
+    for (const streamItem of playUrl?.['stream'] ?? []) {
+      for (const formatItem of streamItem?.['format'] ?? []) {
+        const format = String(formatItem?.['format_name'] ?? '').toLowerCase();
+        for (const codecItem of formatItem?.['codec'] ?? []) {
+          const baseUrlStr = String(codecItem?.['base_url'] ?? '');
+          const codecName = String(codecItem?.['codec_name'] ?? '').toLowerCase();
+          const currentQn = Number.parseInt(String(codecItem?.['current_qn'] ?? ''), 10) || qn;
+          for (const urlItem of codecItem?.['url_info'] ?? []) {
+            const host = String(urlItem?.['host'] ?? '');
+            entries.push({ url: `${host}${baseUrlStr}${urlItem?.['extra'] ?? ''}`, codec: codecName, host, format, currentQn });
           }
         }
       }
     }
 
+    // 游客会话被压档（请求原画只回超清）或该链路完全没流时，再问一次
+    // play-gateway：它是官方网页播放器的「未登录试看」入口，能给游客下发原画。
+    // 作为兜底链路，失败不影响上面已拿到的地址。
+    const needsGateway = entries.length === 0 || entries[0].currentQn < qn;
+    const gateway = needsGateway
+      ? await fetchGatewayUrls(roomId, playUrl, qn, header)
+      : { urls: [] as string[], bestQn: 0 };
+
     // TCP 测速拆到独立 speedtest 端点由前端按需调用；preferCodec 由 ?codec= 控制
     //（默认 avc，对齐安卓 preferHEVC 默认 false）。
     const preferCodec = codec === 'hevc' ? 'hevc' : 'avc';
-    const rank = (e: { url: string; codec: string; format: string }): number => {
-      if (e.url.includes('mcdn')) return 4; // P2P 回源节点一律沉底
-      if (e.codec === 'hevc' && e.format === 'flv') return 2; // HEVC-flv 拿不到视频轨，沉到 ts/fmp4 之后
-      if (e.codec !== '' && e.codec !== preferCodec) return 1;
-      return 0;
+    const rank = (e: { url: string; codec: string; format: string; currentQn: number }): number => {
+      // 服务端确认档位 == 请求档的 URL 整组前置，避免把被降档的转码流当原画播
+      const tier = e.currentQn === qn ? 0 : 1000;
+      if (e.url.includes('mcdn')) return tier + 4; // P2P 回源节点一律沉底
+      if (e.codec === 'hevc' && e.format === 'flv') return tier + 2; // HEVC-flv 拿不到视频轨
+      if (e.codec !== '' && e.codec !== preferCodec) return tier + 1;
+      return tier;
     };
     entries.sort((a, b) => rank(a) - rank(b));
-    return entries.map((e) => e.url);
+    return [...gateway.urls, ...entries.map((e) => e.url)];
   }
 
   async getLiveStatus(roomId: string): Promise<boolean> {
@@ -686,6 +706,191 @@ class BiliBiliSite implements Site {
       return [false, `发送失败：${String(e)}`];
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// 取流：三级兜底 + 平台限制分类 + play-gateway（对齐 App v2.8.2 与后续网关）
+// ---------------------------------------------------------------------------
+
+const PLAY_URL_BASE = 'https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo';
+
+type BiliRestriction = 'paid' | 'locked' | 'needPassword' | 'carousel' | 'offline';
+
+/** 平台主动不下发流的原因；换参数 / 换签名 / 换档位都不会有用。 */
+const BILI_RESTRICTION_MESSAGE: Record<BiliRestriction, string> = {
+  paid: '该直播间为大会员专属，非会员无法观看（平台未下发视频流）',
+  locked: '该直播间已被封禁',
+  needPassword: '该直播间需要密码才能观看',
+  carousel: '该直播间正在轮播，没有实时直播流',
+  offline: '该直播间未开播',
+};
+
+/** 取出 `data.playurl_info.playurl`，结构不对时返回 null。 */
+function playUrlPayload(result: any): any | null {
+  const playurl = result?.['data']?.['playurl_info']?.['playurl'];
+  return playurl && typeof playurl === 'object' ? playurl : null;
+}
+
+/** 按官方 RoomInfo 字段判断平台是否主动拒绝下发流。 */
+function detectRestriction(data: any): BiliRestriction | null {
+  if (!data || typeof data !== 'object') return null;
+  const specialTypes: any[] = Array.isArray(data['all_special_types']) ? data['all_special_types'] : [];
+  // 1 = 付费（迷影社等放映厅会员专属房，非大会员 playurl 恒为 null）
+  if (specialTypes.some((value) => String(value) === '1')) return 'paid';
+  if (data['is_locked'] === true) return 'locked';
+  if (data['encrypted'] === true && data['pwd_verified'] !== true) return 'needPassword';
+  const liveStatus = Number(data['live_status']);
+  if (Number.isFinite(liveStatus) && liveStatus !== 1) {
+    return liveStatus === 2 ? 'carousel' : 'offline';
+  }
+  return null;
+}
+
+/** 官方网页参数（对齐 Dart _playUrlQuery：platform=web + ptype=8）。 */
+function playUrlParams(roomId: string, qn?: number): Record<string, string | number> {
+  const params: Record<string, string | number> = {
+    room_id: roomId,
+    protocol: '0,1',
+    format: '0,1,2',
+    codec: '0,1',
+    platform: 'web',
+    ptype: 8,
+  };
+  if (qn !== undefined && qn > 0) params['qn'] = qn;
+  return params;
+}
+
+/**
+ * 取流接口统一入口：WBI 签名 → 免签名 → 免签名不限档三级兜底。
+ *
+ * 列表接口不走 WBI，WBI 一旦被风控/降级（-352、wbi_img 缺失），现象就是
+ * 「列表能刷、点进去全部读取失败」；三级兜底把这类失败挡在取流这一层。
+ * 三级都拿不到 playurl 时，再按 RoomInfo 判断是不是平台主动拒绝。
+ */
+async function fetchPlayInfo(roomId: string, qn?: number): Promise<any> {
+  const header = await getHeader();
+  const candidates: { tag: string; run: () => Promise<any> }[] = [];
+
+  candidates.push({
+    tag: '签名',
+    run: async () => {
+      const qs = new URLSearchParams();
+      for (const [key, value] of Object.entries(playUrlParams(roomId, qn))) qs.set(key, String(value));
+      const signed = await getWbiSign(`${PLAY_URL_BASE}?${qs.toString()}`);
+      return getJson(PLAY_URL_BASE, signed, header);
+    },
+  });
+  candidates.push({ tag: '免签名', run: () => getJson(PLAY_URL_BASE, playUrlParams(roomId, qn), header) });
+  if (qn !== undefined && qn > 0) {
+    candidates.push({ tag: '免签名-不限档', run: () => getJson(PLAY_URL_BASE, playUrlParams(roomId), header) });
+  }
+
+  let lastData: any = null;
+  let lastError: unknown;
+  for (const candidate of candidates) {
+    try {
+      const result = await candidate.run();
+      if (playUrlPayload(result)) return result;
+      if (result?.['data'] && typeof result['data'] === 'object') lastData = result['data'];
+      lastError = new Error(`${candidate.tag}: code=${result?.['code']} message=${result?.['message']}`);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  const restriction = detectRestriction(lastData);
+  if (restriction) throw new Error(BILI_RESTRICTION_MESSAGE[restriction]);
+  throw new Error(`B站取流不可用：${String(lastError)}`);
+}
+
+/** 从 `base_url` 推出网关要的 stream_name（fmp4 的 /index.m3u8 取上一级目录）。 */
+function gatewayStreamNames(playUrl: any, limit = 3): string[] {
+  const names: string[] = [];
+  for (const streamItem of playUrl?.['stream'] ?? []) {
+    for (const formatItem of streamItem?.['format'] ?? []) {
+      for (const codecItem of formatItem?.['codec'] ?? []) {
+        const segments = String(codecItem?.['base_url'] ?? '')
+          .split('/')
+          .filter(Boolean);
+        if (segments.length === 0) continue;
+        const file = segments[segments.length - 1];
+        let name = file.split('.')[0].trim();
+        if (name === 'index' && segments.length > 1) name = segments[segments.length - 2].trim();
+        if (name === '' || names.includes(name)) continue;
+        names.push(name);
+        if (names.length >= limit) return names;
+      }
+    }
+  }
+  return names;
+}
+
+/** 解析 HLS master：`BILI-QN` 与紧随其后的变体地址配对。 */
+function parseGatewayVariants(master: string): { qn: number; url: string }[] {
+  const variants: { qn: number; url: string }[] = [];
+  let pendingQn: number | null = null;
+  for (const raw of master.split('\n')) {
+    const line = raw.trim();
+    if (line.startsWith('#EXT-X-STREAM-INF')) {
+      const match = /BILI-QN=(\d+)/.exec(line);
+      pendingQn = match ? Number.parseInt(match[1], 10) : null;
+      continue;
+    }
+    if (line === '' || line.startsWith('#')) continue;
+    if (pendingQn !== null) {
+      variants.push({ qn: pendingQn, url: line });
+      pendingQn = null;
+    }
+  }
+  return variants;
+}
+
+/**
+ * 游客被压档时向 play-gateway 要一次原画变体（`try_look=1`，官方网页
+ * 播放器的未登录试看入口）。失败返回空表，不影响原有链路。
+ */
+async function fetchGatewayUrls(
+  roomId: string,
+  playUrl: any,
+  qn: number,
+  header: Record<string, string>,
+): Promise<{ urls: string[]; bestQn: number }> {
+  const names = gatewayStreamNames(playUrl);
+  if (names.length === 0) return { urls: [], bestQn: 0 };
+  const results = await Promise.all(
+    names.map(async (name) => {
+      const qs = new URLSearchParams({
+        cid: roomId,
+        mid: '0',
+        pt: 'web',
+        p2p_type: '1',
+        net: '0',
+        free_type: '0',
+        build: '0',
+        feature: '0',
+        qn: String(qn),
+        drm_type: '0,1,2,3',
+        cam_id: '0',
+        stream_name: name,
+        try_look: '1',
+      });
+      try {
+        const res = await upstream(`https://api.live.bilibili.com/xlive/play-gateway/master/url?${qs.toString()}`, { headers: header });
+        if (res.status >= 400) return [] as { qn: number; url: string }[];
+        return parseGatewayVariants(res.text);
+      } catch {
+        return [] as { qn: number; url: string }[];
+      }
+    }),
+  );
+  const variants = results.flat().sort((a, b) => b.qn - a.qn);
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  for (const item of variants) {
+    if (seen.has(item.url)) continue;
+    seen.add(item.url);
+    urls.push(item.url);
+  }
+  return { urls, bestQn: variants[0]?.qn ?? 0 };
 }
 
 registerSite('bilibili', new BiliBiliSite());

@@ -319,17 +319,30 @@ class HuyaSite implements Site {
       const result = await upstreamJson<{ data?: any[] }>(
         `https://live.cdn.huya.com/liveconfig/game/bussLive?bussType=${item.id}`,
       );
-      const children = (result['data'] ?? []).map((element) => {
-        const gid = String(asInt(element['gid']));
-        return {
-          platform: 'huya',
-          areaType: item.id,
-          typeName: item.name,
-          areaId: gid,
-          areaName: String(element['gameFullName'] ?? ''),
-          areaPic: `https://huyaimg.msstatic.com/cdnimage/game/${gid}-MS.jpg`,
-          shortName: '',
-        };
+      const children = (result['data'] ?? []).flatMap((element: any) => {
+        // bussLive 的 gid 有四种历史形态：Map(value 为逗号分隔，取第一个)、
+        // double、int、String。直接 asInt() 遇到 Map 会抛错，整页类目列表失败。
+        const rawGid = element?.['gid'];
+        let gid = '';
+        if (rawGid && typeof rawGid === 'object') {
+          gid = String((rawGid as any)['value'] ?? '').split(',')[0].trim();
+        } else if (typeof rawGid === 'number') {
+          gid = String(Math.trunc(rawGid));
+        } else {
+          gid = String(rawGid ?? '').trim();
+        }
+        if (gid === '' || gid === '0') return [];
+        return [
+          {
+            platform: 'huya',
+            areaType: item.id,
+            typeName: item.name,
+            areaId: gid,
+            areaName: String(element['gameFullName'] ?? ''),
+            areaPic: `https://huyaimg.msstatic.com/cdnimage/game/${gid}-MS.jpg`,
+            shortName: '',
+          },
+        ];
       });
       categories.push({ id: item.id, name: item.name, children });
     }
@@ -457,11 +470,12 @@ class HuyaSite implements Site {
     const detail = await this.getRoomDetail(roomId);
     const urlData = (detail.data ?? {}) as HuyaUrlData;
     const bitRates = urlData.bitRates?.length ? urlData.bitRates : [{ name: '原画', bitRate: 0 }];
-    // 只暴露平台真实档位：4K 是会员专属（普通账号取流失败），同码率档留第一个
+    // 只暴露平台真实档位：4K（含 4K HDR）是会员专属，普通账号取流直接失败，
+    // 按前缀整组剔除；同码率档留第一个。
     const unique = new Map<number, { name: string; bitRate: number }>();
     for (const item of bitRates) {
       if (item.bitRate < 0 || String(item.name ?? '').trim() === '') continue;
-      if (String(item.name).trim() === '4K') continue;
+      if (String(item.name).trim().startsWith('4K')) continue;
       if (!unique.has(item.bitRate)) unique.set(item.bitRate, item);
     }
     if (unique.size === 0) unique.set(0, { name: '原画', bitRate: 0 });

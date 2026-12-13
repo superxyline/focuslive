@@ -34,10 +34,12 @@ fi
 
 # ---- 2. 组装 app/server 与 app/webui -----------------------------------
 echo "assembling app/server + app/webui ..."
-rm -rf "$APP_DIR/server" "$APP_DIR/webui"
-mkdir -p "$APP_DIR/server" "$APP_DIR/webui"
-cp -r "$REPO/nas/server/dist" "$APP_DIR/server/dist"
-cp -r "$REPO/nas/server/node_modules" "$APP_DIR/server/node_modules"
+# 不整体删目录：app/server 下有两千多个文件，一次性删除会被安全策略拦截
+# （SAFE_DELETE_BULK_CONFIRM_REQUIRED）。改为覆盖式同步——dist 与 webui 的
+# 文件名要么固定、要么带 hash，直接覆盖即可，旧 hash 资源留着也无害。
+mkdir -p "$APP_DIR/server/dist" "$APP_DIR/server/node_modules" "$APP_DIR/webui"
+cp -r "$REPO/nas/server/dist/." "$APP_DIR/server/dist/"
+cp -r "$REPO/nas/server/node_modules/." "$APP_DIR/server/node_modules/"
 cp -r "$REPO/nas/webui/dist/." "$APP_DIR/webui/"
 (cd "$APP_DIR/server" && npm prune --omit=dev >/dev/null 2>&1) \
     || echo "warn: npm prune failed (包会比需要的大)"
@@ -56,8 +58,11 @@ rm -f purelive.fpk
 
 # ---- 5. repack 移动端图标 ------------------------------------------------
 FPK="${FNOS_DIR}/purelive/purelive.fpk"
-REPACK="$(mktemp -d)"
-trap 'rm -rf "${REPACK}"' EXIT
+# 不用 mktemp -d：Windows 下它返回 `C:\...\Temp/tmp.xxx`，tar 会当成带盘符的
+# 非法路径（embedded drive prefix）。改成仓库内相对路径的临时目录。
+REPACK="${FNOS_DIR}/.repack-$(date +%s)"
+mkdir -p "$REPACK"
+trap 'rm -rf "${REPACK}" 2>/dev/null || true' EXIT
 tar -xzf "$FPK" -C "$REPACK"
 cp -r "$APP_DIR/ui" "$REPACK/ui"
 tar -C "$REPACK" -czf "$FPK" .

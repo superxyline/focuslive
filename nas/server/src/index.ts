@@ -42,6 +42,15 @@ async function main() {
     app.log.info('API access token protection enabled');
   }
 
+  // 统一错误出口：WebUI 读的是响应体里的 `error` 字段（api.js），Fastify 默认
+  // 会把业务错误（如「该直播间为大会员专属」）塞进 `message`、`error` 只剩
+  // "Internal Server Error"，用户只能看到无意义的英文。必须**在注册路由之前**
+  // 设置：子上下文在 register 时继承错误处理器，晚于路由注册就不生效。
+  app.setErrorHandler((error, _req, reply) => {
+    const status = error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
+    reply.code(status).send({ statusCode: status, error: error.message || 'server error' });
+  });
+
   await app.register(siteRoutes, { prefix: '/api' });
   await app.register(signRoutes, { prefix: '/api/sign' });
   await app.register(authRoutes, { prefix: '/api/auth' });

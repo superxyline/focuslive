@@ -39,7 +39,9 @@ function douyuReferer(roomId: string): Record<string, string> {
  * acf_did（其次 dy_did），让设备 ID 与登录会话一致——否则斗鱼会把请求当成匿名会话，
  * rate=0 的原画请求被服务端降成 4M（见 docs 里 #873 审计）。
  */
-function douyuSession(): { did: string; cookie: string } {
+type DouyuSession = { did: string; cookie: string; isGuest: boolean };
+
+function douyuSession(): DouyuSession {
   const raw = getCookie('douyu')
     .replace(/^Cookie:\s*/i, '')
     // 粘贴/推送过来的 cookie 偶尔带换行或制表符，直接拼进请求头会让整条 header 失效
@@ -68,16 +70,46 @@ function douyuSession(): { did: string; cookie: string } {
   const usableDid = (value: string): boolean => /^[0-9A-Za-z]{8,64}$/.test(value);
   const acfDid = fieldValue('acf_did');
   const dyDid = fieldValue('dy_did');
-  const did = usableDid(acfDid) ? acfDid : usableDid(dyDid) ? dyDid : DEFAULT_DEVICE_ID;
+  // 没有登录态时用「随机会话 did」而不是固定值：固定 did 更容易被风控识别，
+  // 且与安卓端游客兜底（换全新设备号整轮重试）保持一致。
+  const isGuest = raw === '';
+  const did = usableDid(acfDid)
+    ? acfDid
+    : usableDid(dyDid)
+      ? dyDid
+      : isGuest
+        ? generateRandomHexString(32)
+        : DEFAULT_DEVICE_ID;
   // 缺 did 字段时补齐，保证请求头与签名 did 自洽（已有则保持原值不动）
   if (!seen.has('dy_did')) fields.unshift(`dy_did=${did}`);
   if (!seen.has('acf_did')) fields.unshift(`acf_did=${did}`);
-  return { did, cookie: fields.join('; ') };
+  return { did, cookie: fields.join('; '), isGuest };
+}
+
+/** 全新的游客会话（登录态失效时整轮重试用）。 */
+function guestDouyuSession(): DouyuSession {
+  const did = generateRandomHexString(32);
+  return { did, cookie: `dy_did=${did}; acf_did=${did}`, isGuest: true };
+}
+
+/**
+ * 登录态优先、失败降级纯游客整轮重试（对齐 App v2.8.1）：
+ * 带失效令牌时签名阶段会被服务端拒绝，换参数没用；换一套全新游客
+ * 设备号重跑整轮才能拿到流。
+ */
+async function withDouyuSession<T>(run: (session: DouyuSession) => Promise<T>): Promise<T> {
+  const primary = douyuSession();
+  try {
+    return await run(primary);
+  } catch (error) {
+    if (primary.isGuest) throw error;
+    return await run(guestDouyuSession());
+  }
 }
 
 /** 取流请求头：referer/UA + 托管登录 cookie。 */
-function douyuPlayHeaders(roomId: string): Record<string, string> {
-  return { ...douyuReferer(roomId), cookie: douyuSession().cookie };
+function douyuPlayHeaders(roomId: string, session: DouyuSession = douyuSession()): Record<string, string> {
+  return { ...douyuReferer(roomId), cookie: session.cookie };
 }
 
 /** dio getJson 等价：URL + query 参数，JSON 解析。 */
@@ -140,9 +172,9 @@ function generateRandomHexString(length: number): string {
  * 拉取 homeH5Enc 返回的加密 JS 并在 vm 里执行得到签名串。
  * 对应 Dart: DouyuSign.getSign(crptext, roomId)（LiveRoom.data 的内容）。
  */
-async function getDouyuSign(roomId: string): Promise<string> {
+async function getDouyuSign(roomId: string, session: DouyuSession = douyuSession()): Promise<string> {
   const res = await upstream(`https://www.douyu.com/swf_api/homeH5Enc?rids=${roomId}`, {
-    headers: douyuPlayHeaders(roomId),
+    headers: douyuPlayHeaders(roomId, session),
   });
   if (res.status >= 400) throw new Error(`upstream ${res.status} for swf_api/homeH5Enc`);
   const jsEncResult = JSON.parse(res.text) as Record<string, any>;
@@ -151,7 +183,7 @@ async function getDouyuSign(roomId: string): Promise<string> {
     throw new Error(`douyu homeH5Enc returned empty enc for room ${roomId}`);
   }
   // 签名 did 与请求头 cookie 的 dy_did/acf_did 对齐，登录态才不会按匿名会话处理
-  return evalDouyuSign(String(crptext), roomId, douyuSession().did);
+  return evalDouyuSign(String(crptext), roomId, session.did);
 }
 
 /** 主播卡片接口的粉丝数（betard 不含粉丝数，免签名免登录）。 */
@@ -367,72 +399,90 @@ class DouyuSite implements Site {
   }
 
   async getPlayQualites(roomId: string): Promise<LivePlayQualityJson[]> {
-    const sign = await getDouyuSign(roomId);
-    // Dart 从 detail.data 取签名；后端无状态，这里按 roomId 重新拉签名。
-    // 必须带托管登录 cookie：匿名会话下 rate=0（原画）会被服务端降成蓝光 4M。
-    const result = await postFormJson(
-      `https://www.douyu.com/lapi/live/getH5Play/${roomId}`,
-      sign + K_GET_H5_PLAY_EXTRA,
-      douyuPlayHeaders(roomId),
-    );
-    if (result?.['error'] !== 0) {
-      throw new Error(`douyu getH5Play(qualities) error=${result?.['error']} msg=${result?.['msg']}`);
-    }
+    return withDouyuSession(async (session) => {
+      // Dart 从 detail.data 取签名；后端无状态，这里按 roomId 重新拉签名。
+      // 登录态优先保留 cookie 里的 did：匿名会话下 rate=0（原画）会被降成蓝光 4M。
+      const sign = await getDouyuSign(roomId, session);
+      const result = await postFormJson(
+        `https://www.douyu.com/lapi/live/getH5Play/${roomId}`,
+        sign + K_GET_H5_PLAY_EXTRA,
+        douyuPlayHeaders(roomId, session),
+      );
+      if (result?.['error'] !== 0) {
+        throw new Error(`douyu getH5Play(qualities) error=${result?.['error']} msg=${result?.['msg']}`);
+      }
 
-    const cdns = sortCdns((result['data']?.['cdnsWithName'] ?? []).map((item: any) => String(item['cdn'] ?? '')));
-    const qualities: LivePlayQualityJson[] = [];
-    let sort = 0;
-    for (const item of result['data']?.['multirates'] ?? []) {
-      const data: DouyuPlayData = { rate: Number(item['rate']), cdns };
-      qualities.push({ quality: String(item['name'] ?? ''), data, sort: sort++ });
-    }
-    return qualities;
+      const cdns = sortCdns((result['data']?.['cdnsWithName'] ?? []).map((item: any) => String(item['cdn'] ?? '')));
+      const qualities: LivePlayQualityJson[] = [];
+      let sort = 0;
+      for (const item of result['data']?.['multirates'] ?? []) {
+        const data: DouyuPlayData = { rate: Number(item['rate']), cdns };
+        qualities.push({ quality: String(item['name'] ?? ''), data, sort: sort++ });
+      }
+      return qualities;
+    });
   }
 
   async getPlayUrls(roomId: string, quality: string): Promise<string[]> {
-    // detail.data 是取流签名；后端无状态，按 roomId 重新拉签名并重取 CDN 列表。
-    const sign = await getDouyuSign(roomId);
-    const result = await postFormJson(
-      `https://www.douyu.com/lapi/live/getH5Play/${roomId}`,
-      sign + K_GET_H5_PLAY_EXTRA,
-      douyuPlayHeaders(roomId),
-    );
-    if (result?.['error'] !== 0) {
-      throw new Error(`douyu getH5Play(cdns) error=${result?.['error']} msg=${result?.['msg']}`);
-    }
-    const cdns = sortCdns((result['data']?.['cdnsWithName'] ?? []).map((item: any) => String(item['cdn'] ?? '')));
-
-    const multirates: any[] = result['data']?.['multirates'] ?? [];
-    const matched = multirates.find((item) => String(item['name'] ?? '') === quality);
-    let rate: number;
-    if (matched) {
-      rate = Number(matched['rate']);
-    } else if (/^-?\d+$/.test(quality)) {
-      rate = Number.parseInt(quality, 10);
-    } else {
-      throw new Error(`douyu unknown quality: ${quality}`);
-    }
-
-    const urls: string[] = [];
-    for (const cdn of cdns) {
-      const url = await this.getPlayUrl(roomId, sign, rate, cdn);
-      if (url !== '') {
-        urls.push(url);
+    return withDouyuSession(async (session) => {
+      // detail.data 是取流签名；后端无状态，按 roomId 重新拉签名并重取 CDN 列表。
+      const sign = await getDouyuSign(roomId, session);
+      const result = await postFormJson(
+        `https://www.douyu.com/lapi/live/getH5Play/${roomId}`,
+        sign + K_GET_H5_PLAY_EXTRA,
+        douyuPlayHeaders(roomId, session),
+      );
+      if (result?.['error'] !== 0) {
+        throw new Error(`douyu getH5Play(cdns) error=${result?.['error']} msg=${result?.['msg']}`);
       }
-    }
-    return urls;
+      const cdns = sortCdns((result['data']?.['cdnsWithName'] ?? []).map((item: any) => String(item['cdn'] ?? '')));
+
+      const multirates: any[] = result['data']?.['multirates'] ?? [];
+      const matched = multirates.find((item) => String(item['name'] ?? '') === quality);
+      let rate: number;
+      if (matched) {
+        rate = Number(matched['rate']);
+      } else if (/^-?\d+$/.test(quality)) {
+        rate = Number.parseInt(quality, 10);
+      } else {
+        throw new Error(`douyu unknown quality: ${quality}`);
+      }
+
+      const urls: string[] = [];
+      for (const cdn of cdns) {
+        const url = await this.getPlayUrl(roomId, sign, rate, cdn, session);
+        if (url !== '') {
+          urls.push(url);
+        }
+      }
+      // 一条都没拿到：抛错让外层换全新游客会话整轮重试
+      if (urls.length === 0) throw new Error('douyu 全部线路取流失败');
+      return urls;
+    });
   }
 
-  private async getPlayUrl(roomId: string, args: string, rate: number, cdn: string): Promise<string> {
+  private async getPlayUrl(
+    roomId: string,
+    args: string,
+    rate: number,
+    cdn: string,
+    session: DouyuSession,
+  ): Promise<string> {
     const result = await postFormJson(
       `https://www.douyu.com/lapi/live/getH5Play/${roomId}`,
       `${args}&cdn=${cdn}&rate=${rate}`,
-      douyuPlayHeaders(roomId),
+      douyuPlayHeaders(roomId, session),
     );
     if (result?.['error'] !== 0 || result?.['data']?.['rtmp_url'] == null) {
       return '';
     }
-    return `${result['data']['rtmp_url']}/${htmlUnescape(String(result['data']['rtmp_live'] ?? ''))}`;
+    let url = `${result['data']['rtmp_url']}/${htmlUnescape(String(result['data']['rtmp_live'] ?? ''))}`;
+    // 海外/部分匿名会话会拿到 5 分钟即失效的 ws CDN 线（expire=300&fcdn=ws）；
+    // 追加 expire=0 让 CDN 按默认时长签发（对齐 App / simple_live 同款补丁）。
+    if (url.includes('expire=300') && url.includes('fcdn=ws')) {
+      url = `${url}&expire=0`;
+    }
+    return url;
   }
 
   async getLiveStatus(roomId: string): Promise<boolean> {

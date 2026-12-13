@@ -66,17 +66,55 @@ async function getRequestHeaders(): Promise<Record<string, string>> {
   return baseHeaders();
 }
 
-/** Dart _fetchAnonymousCookie：live.douyin.com 首页 Set-Cookie 里取 ttwid/UIFID_TEMP。 */
-async function fetchAnonymousCookie(): Promise<string> {
-  const res = await upstream('https://live.douyin.com/?from_nav=1', { headers: baseHeaders() });
-  const pairs: string[] = [];
-  for (const value of res.setCookies) {
+const TTWID_REGISTER_URL = 'https://ttwid.bytedance.com/ttwid/union/register/';
+const TTWID_REGISTER_BODY = JSON.stringify({
+  aid: 6383,
+  union: true,
+  needFid: false,
+  region: 'cn',
+  cbUrlProtocol: 'https',
+  service: 'live.douyin.com',
+});
+
+/** 从 Set-Cookie 里取 `ttwid=...`（含名字）。 */
+function ttwidFromSetCookies(setCookies: string[]): string | null {
+  for (const value of setCookies) {
     const pair = value.split(';')[0].trim();
-    if (pair.startsWith('ttwid=') || pair.startsWith('UIFID_TEMP=')) {
-      pairs.push(pair);
-    }
+    if (pair.toLowerCase().startsWith('ttwid=') && pair.length > 6) return pair;
   }
-  return pairs.join('; ');
+  return null;
+}
+
+/**
+ * 匿名凭证（ttwid）：优先走字节 ttwid 注册接口（纯 JSON，不依赖页面结构），
+ * 失败再回退 live.douyin.com 首页 Set-Cookie（对齐 App v2.8.0）。
+ * 页面一旦改版或撞风控就拿不到 ttwid——这是之前游客取流偶发失败的主因。
+ */
+async function fetchAnonymousCookie(): Promise<string> {
+  try {
+    const res = await upstream(TTWID_REGISTER_URL, {
+      method: 'POST',
+      body: TTWID_REGISTER_BODY,
+      headers: { ...baseHeaders(), 'content-type': 'application/json' },
+    });
+    const ttwid = ttwidFromSetCookies(res.setCookies);
+    if (ttwid) return ttwid;
+  } catch {
+    // 注册接口不可用：回退首页抓取
+  }
+  try {
+    const res = await upstream('https://live.douyin.com/?from_nav=1', { headers: baseHeaders() });
+    const pairs: string[] = [];
+    for (const value of res.setCookies) {
+      const pair = value.split(';')[0].trim();
+      if (pair.startsWith('ttwid=') || pair.startsWith('UIFID_TEMP=')) {
+        pairs.push(pair);
+      }
+    }
+    return pairs.join('; ');
+  } catch {
+    return '';
+  }
 }
 
 /** 生成随机数字串（Dart generateRandomNumber）。 */
