@@ -8,7 +8,9 @@
 # 宿主机不需要装 Node/npm，也不需要手动 npm run build。
 
 services:
-  focuslive:
+  # 服务名与容器名保持 purelive：老用户 `docker compose up -d --build` 时
+  # 直接原地重建，不会因为改名出现「旧容器占着 8090、新容器起不来」。
+  purelive:
     build:
       # 上下文取仓库根目录：Dockerfile 要同时拷 nas/webui 与 nas/server
       context: ../..
@@ -19,7 +21,7 @@ services:
         # 国内默认走 npmmirror；海外或想用官方源改成 https://registry.npmjs.org
         NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
     image: focuslive-nas:${IMAGE_TAG:-latest}
-    container_name: focuslive
+    container_name: purelive
     restart: unless-stopped
     ports:
       # 宿主机端口 : 容器内 8080

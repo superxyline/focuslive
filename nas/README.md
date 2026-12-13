@@ -56,7 +56,7 @@ docker compose down               # 停止（数据保留在 ./data）
 ### 架构（单容器）
 
 ```
-浏览器 ──> focuslive 容器（Node/Fastify，端口 8080 → 宿主机 8090）
+浏览器 ──> purelive 容器（Focus Live 服务，Node/Fastify，端口 8080 → 宿主机 8090）
              ├── /             WebUI 静态资源（镜像内 vite 构建，SPA 回退）
              ├── /api/sites/:p/...          五平台 API 聚合（B站 WBI、斗鱼 ub98484234、抖音 a-bogus、虎牙 anticode 签名在服务端执行）
              ├── /api/danmaku/:p/:roomId    弹幕 WebSocket 代理（B站 brotli、斗鱼 STT、虎牙 Tars、抖音 protobuf → 统一 JSON）
