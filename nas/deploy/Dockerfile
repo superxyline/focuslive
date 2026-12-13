@@ -1,4 +1,4 @@
-# Pure Live 全栈镜像：一个容器同时提供 WebUI 静态资源 + /api 聚合后端。
+# Focus Live 全栈镜像：一个容器同时提供 WebUI 静态资源 + /api 聚合后端。
 #
 # 构建上下文是**仓库根目录**（见 docker-compose.yml 的 context: ../..），
 # 这样一次 docker compose up --build 就能在镜像内完成前端与后端构建，
