@@ -379,22 +379,163 @@ class BiliBiliSite implements LiveSite {
         if (ra != rb) return ra.compareTo(rb);
         return 0;
       });
+      // 游客会话被压档（请求原画只回超清）或该链路完全没流时，再问一次
+      // play-gateway：它是官方网页播放器的「未登录试看」入口，能给游客
+      // 下发原画变体。作为兜底链路，失败不影响上面已拿到的地址。
+      final bool needsGateway =
+          entries.isEmpty || (entries.isNotEmpty && entries.first.currentQn < requestedQn);
+      final gateway = needsGateway
+          ? await _fetchGatewayUrls(detail, playUrl, requestedQn)
+          : (urls: const <String>[], bestQn: 0);
+      final gatewayUrls = gateway.urls;
+      if (gatewayUrls.isNotEmpty) {
+        debugPrint(
+          '[bilibili-playurl] play-gateway 兜底成功：${gatewayUrls.length} 条变体 '
+          '（请求 qn=$requestedQn，网关最高 qn=${gateway.bestQn}，'
+          '原链路 ${entries.isEmpty ? "无流" : "qn=${entries.first.currentQn}"}）',
+        );
+      }
+
       if (entries.isNotEmpty && entries.first.currentQn != requestedQn) {
         final actualQn = entries.first.currentQn;
         debugPrint(
           '[bilibili-playurl] server clamped qn: requested=$requestedQn actual=$actualQn '
           '(anonymous/risk-control; login cookie unlocks higher tier)',
         );
-        // 已登录却被降档：多半是 cookie 过期被当成匿名会话，提醒一次
-        _alertIfLoginClamped(result, requestedQn, actualQn);
+        // 已登录却被降档：多半是 cookie 过期被当成匿名会话，提醒一次。
+        // 网关已经补到请求档时不必再提示（用户实际看到的就是这一档）。
+        if (gateway.bestQn < requestedQn) _alertIfLoginClamped(result, requestedQn, actualQn);
       }
-      return entries.map((e) => e.url).toList();
+      return [...gatewayUrls, ...entries.map((e) => e.url)];
     } on BiliRoomRestrictedException {
       // 平台限制必须原样抛出：调用方靠类型给出真实原因（付费房 / 封禁 / 需密码），
       // 包成普通 Exception 就退回笼统的「读取视频信息失败」了。
       rethrow;
     } catch (e) {
       throw Exception(e.toString());
+    }
+  }
+
+  /// `xlive/play-gateway/master/url`：按 `try_look=1` 询问房间的 HLS master。
+  ///
+  /// `getRoomPlayInfo` 只按**当前会话允许的档位**下发：游客会话即使请求
+  /// qn=10000（原画），服务端也恒回 250（超清 720p）——实测房间 189382
+  /// 签名/免签/不带 qn 三种参数都是 250。这条网关是官方网页播放器给
+  /// 「未登录试看」用的入口，会给游客下发 `BILI-QN=10000` 的原画变体。
+  static Uri gatewayUrl(String roomId, String streamName, int qn) => Uri.https(
+        'api.live.bilibili.com',
+        '/xlive/play-gateway/master/url',
+        {
+          'cid': roomId,
+          'mid': '0',
+          'pt': 'web',
+          'p2p_type': '1',
+          'net': '0',
+          'free_type': '0',
+          'build': '0',
+          'feature': '0',
+          'qn': '$qn',
+          'drm_type': '0,1,2,3',
+          'cam_id': '0',
+          'stream_name': streamName,
+          'try_look': '1',
+        },
+      );
+
+  /// 从 `getRoomPlayInfo` 的 `base_url` 推出网关要的 `stream_name`
+  /// （形如 `live_<主播>_<房间>_<后缀>`）。
+  ///
+  /// 取路径最后一段并去掉容器扩展名；fmp4 的变体是 `<name>/index.m3u8`，
+  /// 文件名只有 `index`，此时取上一级目录。同一编码的 flv/hls 会推出同一个
+  /// 名字，去重后最多试 [limit] 个。
+  static List<String> gatewayStreamNames(Map<String, dynamic> playUrl, {int limit = 3}) {
+    final names = <String>[];
+    for (final streamItem in (playUrl["stream"] as List?) ?? const []) {
+      if (streamItem is! Map) continue;
+      for (final formatItem in (streamItem["format"] as List?) ?? const []) {
+        if (formatItem is! Map) continue;
+        for (final codecItem in (formatItem["codec"] as List?) ?? const []) {
+          if (codecItem is! Map) continue;
+          final segments = Uri.tryParse(codecItem["base_url"]?.toString() ?? "")?.pathSegments ?? const <String>[];
+          if (segments.isEmpty) continue;
+          final file = segments.last;
+          final dot = file.indexOf('.');
+          var name = (dot < 0 ? file : file.substring(0, dot)).trim();
+          if (name == 'index' && segments.length > 1) name = segments[segments.length - 2].trim();
+          if (name.isEmpty || names.contains(name)) continue;
+          names.add(name);
+          if (names.length >= limit) return names;
+        }
+      }
+    }
+    return names;
+  }
+
+  /// 解析网关返回的 HLS master：`#EXT-X-STREAM-INF` 行里的 `BILI-QN`
+  /// 与紧随其后的变体地址配对。返回顺序即文件顺序（网关按档位从高到低）。
+  static List<({int qn, String url})> parseGatewayVariants(String master) {
+    final variants = <({int qn, String url})>[];
+    int? pendingQn;
+    for (final raw in master.split('\n')) {
+      final line = raw.trim();
+      if (line.startsWith('#EXT-X-STREAM-INF')) {
+        pendingQn = int.tryParse(RegExp(r'BILI-QN=(\d+)').firstMatch(line)?.group(1) ?? '');
+        continue;
+      }
+      if (line.isEmpty || line.startsWith('#')) continue;
+      if (pendingQn != null) {
+        variants.add((qn: pendingQn, url: line));
+        pendingQn = null;
+      }
+    }
+    return variants;
+  }
+
+  /// 游客被压档时向网关要一次原画变体；拿不到返回空表（不影响原有链路）。
+  /// [bestQn] 是拿到的最高档，用于判断「网关是否已经补到请求档」。
+  Future<({List<String> urls, int bestQn})> _fetchGatewayUrls(
+    LiveRoom detail,
+    Map<String, dynamic> playUrl,
+    int requestedQn,
+  ) async {
+    const empty = (urls: <String>[], bestQn: 0);
+    final roomId = detail.roomId ?? '';
+    if (roomId.isEmpty) return empty;
+    final names = gatewayStreamNames(playUrl);
+    if (names.isEmpty) return empty;
+    try {
+      final header = await getHeader();
+      final responses = await Future.wait(
+        names.map((name) async {
+          try {
+            final text = await HttpClient.instance.getText(
+              gatewayUrl(roomId, name, requestedQn).toString(),
+              header: header,
+            );
+            return parseGatewayVariants(text);
+          } catch (error) {
+            debugPrint('[bilibili-playurl] play-gateway 失败（$name）: $error');
+            return const <({int qn, String url})>[];
+          }
+        }),
+      );
+      final variants = <({int qn, String url})>[];
+      for (final list in responses) {
+        variants.addAll(list);
+      }
+      if (variants.isEmpty) return empty;
+      // 高档优先；同档多个 pathway（不同 CDN）全部保留，给播放器做换线兜底。
+      variants.sort((a, b) => b.qn.compareTo(a.qn));
+      final seen = <String>{};
+      final urls = <String>[];
+      for (final item in variants) {
+        if (seen.add(item.url)) urls.add(item.url);
+      }
+      return (urls: urls, bestQn: variants.first.qn);
+    } catch (error) {
+      // 网关是额外兜底：任何异常（含取 buvid 失败）都不能影响已有链路
+      debugPrint('[bilibili-playurl] play-gateway 不可用: $error');
+      return empty;
     }
   }
 

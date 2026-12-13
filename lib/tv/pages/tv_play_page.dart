@@ -638,7 +638,8 @@ class _TvPlayPageState extends State<TvPlayPage> {
                 valueListenable: manager.videoFitIndex,
                 builder: (context, fitIndex, _) => manager.getVideoWidget(fitIndex, fitList: _fitList),
               ),
-              // TV 弹幕飘屏（顶部 1/3 区域滚动）
+              // TV 弹幕飘屏：车道按「显示区域」设置铺开（整屏/半屏都用满，
+              // 车道内零重叠；放不下的新弹幕直接丢弃，优先保证时效）
               const Positioned.fill(child: _TvDanmakuOverlay()),
               // 顶部信息卡
               if (_showRoomInfo) _buildInfoCard(context),
@@ -1154,6 +1155,10 @@ class _TvDanmakuOverlayState extends State<_TvDanmakuOverlay> {
   double _laneH = 24;
   // 每车道最新一条弹幕（防重叠选道用）
   final List<_FlyingDanmaku?> _lastInLane = [];
+  /// 去重窗口：同一文本在这段时间内只上屏一次。刷屏/复读弹幕原先会
+  /// 一条不落地全部铺上去，是「看着像互相覆盖」的主要来源之一。
+  static const Duration _dedupWindow = Duration(seconds: 6);
+  final Map<String, DateTime> _recentTexts = <String, DateTime>{};
   static const Duration _tick = Duration(milliseconds: 33);
   /// 回溯寻找上次消费位置的上限。danmakuMessages 封顶 500 条，
   /// 正常一个批次（32ms）远到不了这个量级。
@@ -1204,18 +1209,19 @@ class _TvDanmakuOverlayState extends State<_TvDanmakuOverlay> {
     return item.width;
   }
 
-  /// 防重叠选道：优先选「车道尾右缘已完全让出新弹幕宽度」的车道（零重叠）；
-  /// 全忙时选尾部进度最快（左缘最小、最早离开）的车道。
-  int _pickLane(double estWidth, double w) {
+  /// 防重叠选道：只返回尾部右缘已经让出 [gap] 的车道；没有就返回 null。
+  ///
+  /// 原实现全忙时把新弹幕硬塞进「最早离开」的车道——新弹幕从右缘入场时，
+  /// 该车道上一条的尾巴还没离开右缘，而两条速度完全相同，间距永远补不
+  /// 回来，于是整段飞行时间都叠在一起。弹幕一密（半屏尤其）就叠成一片。
+  int? _pickLane(double w, double gap) {
     if (_lastInLane.length != _laneCount) {
       _lastInLane
         ..clear()
         ..length = _laneCount;
     }
-    int? free;
-    var freeRight = double.infinity;
-    int? busy;
-    var busyLeft = double.infinity;
+    int? best;
+    var bestRight = double.infinity;
     for (var lane = 0; lane < _laneCount; lane++) {
       final last = _lastInLane[lane];
       if (last == null || last.t >= 1.0) {
@@ -1224,16 +1230,12 @@ class _TvDanmakuOverlayState extends State<_TvDanmakuOverlay> {
       }
       final lastLeft = w - last.t * (w + last.width);
       final lastRight = lastLeft + last.width;
-      if (lastRight <= w - estWidth && lastRight < freeRight) {
-        free = lane;
-        freeRight = lastRight;
-      }
-      if (lastLeft < busyLeft) {
-        busy = lane;
-        busyLeft = lastLeft;
+      if (lastRight + gap <= w && lastRight < bestRight) {
+        best = lane;
+        bestRight = lastRight;
       }
     }
-    return free ?? busy ?? 0;
+    return best;
   }
 
   void _tickStep() {
@@ -1297,12 +1299,29 @@ class _TvDanmakuOverlayState extends State<_TvDanmakuOverlay> {
 
     final w = MediaQuery.sizeOf(context).width;
     final fontSize = _fontSize;
-    for (var i = start; i < messages.length; i++) {
+    // 两条同速弹幕之间至少留的横向间距（与字号相关，避免首尾贴在一起）
+    final gap = (fontSize * 0.8).clamp(12.0, 48.0);
+    final now = DateTime.now();
+    // 顺手清掉过期的去重记录，避免 map 随观看时长无限增长
+    _recentTexts.removeWhere((_, at) => now.difference(at) > _dedupWindow);
+
+    // 从新到旧处理：弹幕洪水时优先保证「当前」这条能上屏，放不下的更旧
+    // 的直接丢弃——不排队。排队会把几秒前的旧弹幕延迟上屏，失去时效性。
+    var accepted = 0;
+    final int budget = _laneCount; // 一批最多每条车道收一条
+    for (var i = messages.length - 1; i >= start && accepted < budget; i--) {
       final m = messages[i];
       if (m.type != LiveMessageType.chat) continue;
       if (m.message.isEmpty) continue;
+      // 重复弹幕（复读机/刷屏）在窗口内只显示第一条
+      final lastSeen = _recentTexts[m.message];
+      if (lastSeen != null && now.difference(lastSeen) < _dedupWindow) continue;
+      _recentTexts[m.message] = now;
+      // 先选道再量宽：选道不再依赖本条宽度，放不下的消息就不用白测一次
+      final lane = _pickLane(w, gap);
+      // 没有任何车道能让出间距：丢弃这条，绝不重叠着铺上去
+      if (lane == null) break;
       final width = _measureWidth(m, fontSize);
-      final lane = _pickLane(width, w);
       final item = _FlyingDanmaku()
         ..message = m
         ..lane = lane
@@ -1314,6 +1333,7 @@ class _TvDanmakuOverlayState extends State<_TvDanmakuOverlay> {
       }
       _lastInLane[lane] = item;
       _flying.add(item);
+      accepted++;
     }
     if (_flying.isNotEmpty) _startTicker();
   }
