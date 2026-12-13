@@ -245,6 +245,8 @@ flutter build apk --release --target-platform android-arm64
 | **云服务器** | 公网随时随地 | Docker Compose 或 systemd（[nas/DEPLOY_CLOUD.md](nas/DEPLOY_CLOUD.md)） | **必设** `PURE_LIVE_TOKEN` + 建议 HTTPS |
 | **Windows 电脑** | 没 NAS、临时本机用 | 绿色便携包（`nas/portable_build.sh`） | 可不设（本机） |
 
+> **发布节奏（重要）**：**服务端三端（飞牛 fpk / Docker·云服务器 / Windows 便携包）不跟随每个 App 小版本更新**，只在大功能或平台取流协议变更时统一发一版；日常修复以安卓 App 为先。服务端包当前为 **1.0.2**，与 App `2.8.2` 的取流逻辑对齐（B站三级兜底 / 平台限制提示 / 游客原画网关、斗鱼游客兜底、抖音 ttwid 注册、虎牙档位修正）。Docker / 云服务器始终保持 `git pull && docker compose up -d --build` 就地升级，不需要等新包。
+
 ### Docker Compose 一条命令
 
 ```bash
