@@ -1,10 +1,12 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart' as material;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:pure_live/core/common/http_client.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:pure_live/common/index.dart';
+import 'package:pure_live/common/widgets/update_available_dialog.dart';
 
 /// 检查 Gitee 上是否发布了更新的**发行版（Release）**。
 ///
@@ -33,6 +35,9 @@ class UpdateChecker {
   /// 是否已经完成过一次检查（关于页据此决定要不要自己补一次）
   static bool get checked => _checked;
   static bool _checked = false;
+  /// 本次进程内记住的忽略版本：即使 Hive 写入尚未落盘（或写入失败），
+  /// 也能立即生效、不再重复弹同一个版本。
+  static int _ignoredThisRun = 0;
 
   /// 把 `2.3.5` 编码成可比较的整数（Major*10000 + Minor*100 + Patch）。
   static int versionCode(String version) {
@@ -65,60 +70,34 @@ class UpdateChecker {
       latestBody.value = remote.body;
       hasUpdate.value = remoteCode > localCode;
       if (!hasUpdate.value || !showDialog) return;
-      // 用户已对同一版本选择过「忽略此版本」
-      if (remoteCode <= SettingsService.to.app.updateIgnoredBuild.v) return;
+      // 用户已对同一版本选择过「忽略此版本」（持久化值 + 本次会话内存值取大）
+      final ignoredBuild = SettingsService.to.app.updateIgnoredBuild.v;
+      final effectiveIgnored = ignoredBuild > _ignoredThisRun ? ignoredBuild : _ignoredThisRun;
+      if (remoteCode <= effectiveIgnored) return;
 
       final changelog = cleanChangelog(remote.body);
-      await Get.dialog(
-        AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Text(i18n('update_available_title'), style: AppTextStyles.t16Bold),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  i18n('update_available_body', args: {'remote': remote.version, 'local': localVersion}),
-                  style: AppTextStyles.t14.copyWith(height: 1.5),
-                ),
-                if (changelog.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  Text(i18n('update_changelog_title'), style: AppTextStyles.t13Medium),
-                  const SizedBox(height: 6),
-                  // 更新说明可能很长，限高滚动，避免弹窗撑满屏幕
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: Get.height * 0.36),
-                    child: SingleChildScrollView(
-                      child: Text(
-                        changelog,
-                        style: AppTextStyles.t12.copyWith(height: 1.55),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                // 忽略此版本：记住该版本编码，之后不再对该版本弹提醒
-                SettingsService.to.app.updateIgnoredBuild.v = remoteCode;
-                Get.back();
-              },
-              child: Text(i18n('update_later'), style: TextStyle(color: Get.theme.colorScheme.onSurfaceVariant)),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Get.theme.colorScheme.primary),
-              onPressed: () {
-                Get.back();
-                launchUrl(Uri.parse(projectUrl), mode: LaunchMode.externalApplication);
-              },
-              child: Text(i18n('update_go')),
-            ),
-          ],
+      final hostContext = Get.context;
+      if (hostContext == null || !hostContext.mounted) return;
+      // 用原生 showDialog（这里参数同名 showDialog 会遮蔽顶层函数，需带前缀）
+      // 而不用 Get.dialog：Get 4.7.3 下 Get.back 在弹窗场景存在弹错/结果丢失的
+      // 坑（见 lan_sync_confirm.dart）；弹窗自己用 Navigator.of(context).pop()
+      // 关闭，确保「忽略此版本」点了必关。
+      await material.showDialog<void>(
+        context: hostContext,
+        barrierDismissible: true,
+        builder: (_) => UpdateAvailableDialog(
+          remoteVersion: remote.version,
+          localVersion: localVersion,
+          changelog: changelog,
+          // 忽略此版本：内存 + 持久化双写，之后不再对该版本弹提醒
+          onIgnore: () {
+            _ignoredThisRun = remoteCode;
+            SettingsService.to.app.updateIgnoredBuild.v = remoteCode;
+            debugPrint('[update] ignored version code=$remoteCode');
+          },
+          onDownload: () {
+            launchUrl(Uri.parse(projectUrl), mode: LaunchMode.externalApplication);
+          },
         ),
       );
     } catch (_) {
