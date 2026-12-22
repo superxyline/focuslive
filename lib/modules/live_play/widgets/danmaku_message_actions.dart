@@ -141,7 +141,25 @@ List<Widget> _buildEntries(BuildContext context, BuildContext sheetContext, Live
         await sendPlusOne(message);
       },
     ),
-    if (!message.isLocal && message.userName.trim().isNotEmpty)
+    if (!message.isLocal && message.userName.trim().isNotEmpty) ...[
+      Builder(
+        builder: (_) {
+          final marked = SettingsService.to.danmaku.isMarkedUser(message.userName);
+          return ListTile(
+            leading: Icon(
+              marked ? Icons.star_rounded : Icons.star_outline_rounded,
+              color: marked ? const Color(0xFFFFD166) : null,
+            ),
+            title: Text(i18n(marked ? 'unmark_danmaku_user' : 'mark_danmaku_user')),
+            subtitle: Text(message.userName, maxLines: 1, overflow: TextOverflow.ellipsis),
+            onTap: () {
+              final nowMarked = SettingsService.to.danmaku.toggleMarkedUser(message.userName);
+              Navigator.of(sheetContext).pop();
+              ToastUtil.show(i18n(nowMarked ? 'danmaku_user_marked' : 'danmaku_user_unmarked'));
+            },
+          );
+        },
+      ),
       ListTile(
         leading: const Icon(Icons.person_off_rounded),
         title: Text(i18n('block_danmaku_user')),
@@ -157,6 +175,7 @@ List<Widget> _buildEntries(BuildContext context, BuildContext sheetContext, Live
           ToastUtil.show(i18n('danmaku_user_blocked'));
         },
       ),
+    ],
     ListTile(
       leading: const Icon(Icons.filter_alt_rounded),
       title: Text(i18n('block_danmaku_keyword')),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:typed_data';
 import 'dart:ui_web' as ui_web;
 
 import 'package:flutter/material.dart';
@@ -187,6 +188,9 @@ class WebVideoAdapter implements UnifiedPlayer {
     _volume = volume.clamp(0.0, 1.0);
     _video?.volume = _volume;
   }
+
+  @override
+  Future<Uint8List?> capturePng() async => null;
 
   @override
   Widget getVideoWidget() {

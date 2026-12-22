@@ -27,7 +27,12 @@ class TrackAllocator {
 
       final last = track.lastEntry;
       if (last != null) {
-        if (last.x + last.width + config.overlapSafeGap > screenWidth) {
+        if (config.scrollReverse) {
+          // 从左向右滚动：上一条的尾部（左缘 x）必须已经让出安全间距
+          if (last.x - config.overlapSafeGap < 0) {
+            continue;
+          }
+        } else if (last.x + last.width + config.overlapSafeGap > screenWidth) {
           continue;
         }
       }

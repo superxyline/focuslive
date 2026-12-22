@@ -52,22 +52,21 @@ class HuyaGiftCatalog {
       ..iTemplateType = 1; // EClientTemplateType.TPL_MIRROR
 
     final reqOs = TarsOutputStream();
-    reqStruct.writeTo(reqOs);
+    // 请求结构需带外层 STRUCT_BEGIN(tag0)/END 包裹（实测 2026-12-21）
+    reqOs.writeTarsStruct(reqStruct, 0);
 
-    // sBuffer: map(0) { "tReq": map(1) { "GetPropsListReq": <req bytes> } }
+    // sBuffer: map(0) { "tReq": <GetPropsListReq bytes>(tag1) }
     final sBufferOs = TarsOutputStream();
-    sBufferOs.writeMap(<String, Map<String, Uint8List>>{
-      'tReq': <String, Uint8List>{'GetPropsListReq': reqOs.toUint8List()},
-    }, 0);
+    sBufferOs.writeMap(<String, Uint8List>{'tReq': reqOs.toUint8List()}, 0);
 
     // RequestPacket
     final packet = TarsOutputStream();
     // 注:writeInt 按值自动选择 wire 类型(BYTE/SHORT/INT),服务器端
     // tars 解码按实际类型读取,与 JS 端显式 SHORT/INT 编码互相兼容。
-    packet.writeInt(1, 1); // iVersion
+    packet.writeInt(3, 1); // iVersion（实测需 3，与网页端一致）
     packet.writeInt(0, 2); // cPacketType
     packet.writeInt(0, 3); // iMessageType
-    packet.writeInt(1, 4); // iRequestId
+    packet.writeInt(0, 4); // iRequestId
     packet.writeString(_servantName, 5);
     packet.writeString(_funcName, 6);
     packet.writeUint8List(sBufferOs.toUint8List(), 7);
@@ -102,14 +101,17 @@ class HuyaGiftCatalog {
       final sBuffer = packet.read(Uint8List, 7, false) as Uint8List?;
       if (sBuffer == null || sBuffer.isEmpty) return;
 
-      // sBuffer: map(0) { "tRsp": map(1) { "GetPropsListRsp": <rsp bytes> } }
-      // 注意:TarsInputStream.readMap 对嵌套 Map 值存在 dynamic 集合推断缺陷,
-      // 这里手工按 wire 顺序读两层 map。
+      // sBuffer: map(0) { "tRsp": <GetPropsListRsp bytes>(tag1) }（实测 2026-12-21：
+      // 响应 map 可能带额外的空 key 条目，逐个遍历取 tRsp）
       final outer = TarsInputStream(sBuffer);
-      final rspBytes = _readNestedMapValue(outer, outerKey: 'tRsp', innerKey: 'GetPropsListRsp');
+      final rspBytes = _readMapBytesValue(outer, key: 'tRsp');
       if (rspBytes == null || rspBytes.isEmpty) return;
 
       final rsp = TarsInputStream(rspBytes);
+      // 响应结构外层带 STRUCT_BEGIN(tag0)，先消费掉再读字段 1 的礼物列表
+      final head = HeadData();
+      rsp.readHead(head);
+      if (head.type != TarsStructType.STRUCT_BEGIN.index) return;
       final items = rsp.readList<_PropsItem>(<_PropsItem>[_PropsItem()], 1, false);
       for (final item in items) {
         if (item.iPropsId <= 0) continue;
@@ -125,29 +127,17 @@ class HuyaGiftCatalog {
     }
   }
 
-  /// 读取 WUP sBuffer 的两层字符串 map,取 [outerKey] → [innerKey] 的字节值。
-  static Uint8List? _readNestedMapValue(
-    TarsInputStream stream, {
-    required String outerKey,
-    required String innerKey,
-  }) {
+  /// 读取 WUP sBuffer 的 map(0) 中 key 对应的字节值（tag1 为 simple list）。
+  static Uint8List? _readMapBytesValue(TarsInputStream stream, {required String key}) {
     final head = HeadData();
     if (!stream.skipToTag(0)) return null;
     stream.readHead(head);
     if (head.type != TarsStructType.MAP.index) return null;
     final size = stream.readInt(0, true);
     for (var i = 0; i < size; i++) {
-      final key = stream.read('', 0, true)?.toString() ?? '';
-      if (key != outerKey) continue;
-      if (!stream.skipToTag(1)) return null;
-      stream.readHead(head);
-      if (head.type != TarsStructType.MAP.index) return null;
-      final innerSize = stream.readInt(0, true);
-      for (var j = 0; j < innerSize; j++) {
-        final inner = stream.read('', 0, true)?.toString() ?? '';
-        final value = stream.read(Uint8List, 1, false) as Uint8List?;
-        if (inner == innerKey && value != null) return value;
-      }
+      final k = stream.read('', 0, true)?.toString() ?? '';
+      final value = stream.read(Uint8List, 1, false) as Uint8List?;
+      if (k == key && value != null) return value;
     }
     return null;
   }
@@ -210,12 +200,15 @@ class _PropsIdentity extends TarsStruct {
   String sPropsPic18 = '';
   String sPropsPic24 = '';
   String sPropsPicGif = '';
+  String sPropsPic36 = '';
 
   @override
   void readFrom(TarsInputStream inputStream) {
     sPropsPic18 = inputStream.readString(2, false);
     sPropsPic24 = inputStream.readString(3, false);
     sPropsPicGif = inputStream.readString(4, false);
+    // 字段 17：36px 图标（实测虎牙 2026-12-21 返回），卡片尺寸最合适
+    sPropsPic36 = inputStream.readString(17, false);
   }
 
   @override
@@ -234,17 +227,42 @@ class _PropsItem extends TarsStruct {
   int iPropsYb = 0;
   final List<_PropsIdentity> vPropsIdentity = <_PropsIdentity>[];
 
+  /// 图标地址：优先 36px，其次 50px / 18px / gif；去掉 CDN 的 `&hash` 尾缀
+  /// 并统一 https（实测带 `&hash` 直接请求返回 404）。
   String get icon {
-    for (final identity in vPropsIdentity) {
-      if (identity.sPropsPic24.isNotEmpty) return identity.sPropsPic24;
-    }
-    for (final identity in vPropsIdentity) {
-      if (identity.sPropsPic18.isNotEmpty) return identity.sPropsPic18;
-    }
-    for (final identity in vPropsIdentity) {
-      if (identity.sPropsPicGif.isNotEmpty) return identity.sPropsPicGif;
+    for (final candidate in _candidates()) {
+      final normalized = _normalizeUrl(candidate);
+      if (normalized.isNotEmpty) return normalized;
     }
     return '';
+  }
+
+  Iterable<String> _candidates() sync* {
+    for (final identity in vPropsIdentity) {
+      if (identity.sPropsPic36.isNotEmpty) yield identity.sPropsPic36;
+    }
+    for (final identity in vPropsIdentity) {
+      if (identity.sPropsPic24.isNotEmpty) yield identity.sPropsPic24;
+    }
+    for (final identity in vPropsIdentity) {
+      if (identity.sPropsPic18.isNotEmpty) yield identity.sPropsPic18;
+    }
+    for (final identity in vPropsIdentity) {
+      if (identity.sPropsPicGif.isNotEmpty) yield identity.sPropsPicGif;
+    }
+  }
+
+  static String _normalizeUrl(String raw) {
+    var url = raw.trim();
+    if (url.isEmpty) return '';
+    final amp = url.indexOf('&');
+    if (amp > 0) url = url.substring(0, amp);
+    if (url.startsWith('//')) {
+      url = 'https:$url';
+    } else if (url.startsWith('http://')) {
+      url = 'https://${url.substring(7)}';
+    }
+    return url;
   }
 
   @override

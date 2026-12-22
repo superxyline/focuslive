@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../models/player_state.dart';
 import 'package:flutter/material.dart';
 import '../models/player_exception.dart';
@@ -39,6 +41,9 @@ abstract class UnifiedPlayer {
   Future<void> hardDispose();
 
   Future<void> setVolume(double volume);
+
+  /// 抓取当前视频帧（PNG 字节）。不支持截图的播放内核返回 null。
+  Future<Uint8List?> capturePng() async => null;
 
   /// 获取渲染组件
   /// [fitIndex] 对应 BoxFit 的索引

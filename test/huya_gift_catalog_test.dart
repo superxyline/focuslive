@@ -33,19 +33,24 @@ class _TUserId extends TarsStruct {
 /// 与生产 _PropsItem 字段 tag 一致的测试桩，用于构造响应帧。
 class _TIdentity extends TarsStruct {
   String pic24 = '';
+  String pic36 = '';
 
   @override
   void readFrom(TarsInputStream inputStream) {
     pic24 = inputStream.readString(3, false);
+    pic36 = inputStream.readString(17, false);
   }
 
   @override
   void writeTo(TarsOutputStream os) {
     os.writeString(pic24, 3);
+    os.writeString(pic36, 17);
   }
 
   @override
-  Object deepCopy() => _TIdentity()..pic24 = pic24;
+  Object deepCopy() => _TIdentity()
+    ..pic24 = pic24
+    ..pic36 = pic36;
 
   @override
   void displayAsString(StringBuffer sb, int level) {}
@@ -80,6 +85,27 @@ class _TItem extends TarsStruct {
   void displayAsString(StringBuffer sb, int level) {}
 }
 
+/// GetPropsListRsp：字段 1 为礼物列表。
+class _TRsp extends TarsStruct {
+  List<_TItem> items = <_TItem>[];
+
+  @override
+  void readFrom(TarsInputStream inputStream) {
+    items = inputStream.readList<_TItem>(<_TItem>[_TItem()], 1, false);
+  }
+
+  @override
+  void writeTo(TarsOutputStream os) {
+    os.writeList(items, 1);
+  }
+
+  @override
+  Object deepCopy() => _TRsp();
+
+  @override
+  void displayAsString(StringBuffer sb, int level) {}
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -99,12 +125,11 @@ void main() {
       expect(length, vData.length);
       final packet = TarsInputStream(vData.sublist(4));
 
-      expect(packet.readInt(1, false), 1); // iVersion
+      expect(packet.readInt(1, false), 3); // iVersion（实测需 3）
       expect(packet.readString(5, false), 'PropsUIServer');
       expect(packet.readString(6, false), 'getPropsList');
 
-      // sBuffer: map { "tReq": { "GetPropsListReq": bytes } }(手工读,库的嵌套
-      // readMap 有 dynamic 推断缺陷)
+      // sBuffer: map(0) { "tReq": <req struct bytes>(tag1) }
       final sBuffer = packet.readBytes(7, false);
       final outer = TarsInputStream(sBuffer);
       final hd = HeadData();
@@ -113,16 +138,16 @@ void main() {
       expect(hd.type, TarsStructType.MAP.index);
       expect(outer.readInt(0, true), 1);
       expect(outer.read('', 0, true), 'tReq');
-      expect(outer.skipToTag(1), isTrue);
-      outer.readHead(hd);
-      expect(hd.type, TarsStructType.MAP.index);
-      expect(outer.readInt(0, true), 1);
-      expect(outer.read('', 0, true), 'GetPropsListReq');
-      final reqBytes = outer.read(Uint8List, 1, true) as Uint8List;
+      final reqBytes = outer.read(Uint8List, 1, false) as Uint8List;
       expect(reqBytes, isNotEmpty);
 
-      // GetPropsListReq: tUserId@1 struct { lUid@0 = 12345, sHuYaUA@3 }, iTemplateType@3 = 1
+      // 请求结构带外层 STRUCT_BEGIN(tag0)
       final req = TarsInputStream(reqBytes);
+      final reqHead = HeadData();
+      req.readHead(reqHead);
+      expect(reqHead.type, TarsStructType.STRUCT_BEGIN.index);
+
+      // GetPropsListReq: tUserId@1 struct { lUid@0 = 12345, sHuYaUA@3 }, iTemplateType@3 = 1
       final userId = req.readTarsStruct(_TUserId(), 1, true) as _TUserId;
       expect(userId.lUid, 12345);
       expect(userId.sHuYaUA, 'webh5&1.0.0&websocket');
@@ -131,23 +156,24 @@ void main() {
 
     test('handleWupResponse fills the catalog from a WUP response', () {
       // GetPropsListRsp: vPropsItemList@1 = [PropsItem{id@1, name@2, yb@3, identities@16}]
-      final rsp = TarsOutputStream();
-      rsp.writeList(
-        <_TItem>[
+      final rspStruct = _TRsp()
+        ..items = <_TItem>[
           _TItem()
             ..id = 31036
             ..name = '虎粮'
             ..priceYb = 100
-            ..identities = <_TIdentity>[_TIdentity()..pic24 = 'https://huyaimg.msstatic.com/gift_24.png'],
-        ],
-        1,
-      );
+            ..identities = <_TIdentity>[
+              _TIdentity()
+                ..pic24 = 'http://huyaimg.msstatic.com/gift_24.png&hash123'
+                ..pic36 = 'https://fileserver.cdn.huya.com/gift_36.png&hash456',
+            ],
+        ];
+      final rsp = TarsOutputStream();
+      rsp.writeTarsStruct(rspStruct, 0);
 
-      // sBuffer: map { "tRsp": { "GetPropsListRsp": rspBytes } }
+      // sBuffer: map(0) { "tRsp": <rsp bytes>(tag1) }
       final sBuffer = TarsOutputStream();
-      sBuffer.writeMap(<String, Map<String, Uint8List>>{
-        'tRsp': <String, Uint8List>{'GetPropsListRsp': rsp.toUint8List()},
-      }, 0);
+      sBuffer.writeMap(<String, Uint8List>{'tRsp': rsp.toUint8List()}, 0);
 
       // RequestPacket { sFuncName@6, sBuffer@7 }
       final packet = TarsOutputStream();
@@ -167,7 +193,8 @@ void main() {
       expect(info, isNotNull);
       expect(info!.name, '虎粮');
       expect(info.priceYb, 100);
-      expect(info.icon, 'https://huyaimg.msstatic.com/gift_24.png');
+      // 优先 36px，且去掉 CDN `&hash` 尾缀
+      expect(info.icon, 'https://fileserver.cdn.huya.com/gift_36.png');
     });
 
     test('handleWupResponse ignores unrelated or malformed frames', () {

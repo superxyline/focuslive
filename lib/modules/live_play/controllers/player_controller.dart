@@ -93,6 +93,7 @@ class PlayerController extends GetxController {
       if (playQualites.isEmpty) {
         ToastUtil.show(_douyuLoginHint(i18n('cannot_read_video_info')));
         _main.updateRoom(success: false);
+        _main.scheduleAutoNext('source_failed', allowOffline: true);
         return;
       }
 
@@ -112,6 +113,7 @@ class PlayerController extends GetxController {
       );
       ToastUtil.show(_biliRestrictionHint(error.restriction));
       _main.updateRoom(success: false);
+      _main.scheduleAutoNext('source_failed', allowOffline: true);
     } catch (error, stackTrace) {
       developer.log(
         'Play quality loading failed (${error.runtimeType})',
@@ -120,6 +122,7 @@ class PlayerController extends GetxController {
       );
       ToastUtil.show(_douyuLoginHint(i18n('read_video_failed')));
       _main.updateRoom(success: false);
+      _main.scheduleAutoNext('source_failed', allowOffline: true);
     }
   }
 
@@ -180,6 +183,7 @@ class PlayerController extends GetxController {
     if (playUrl.isEmpty) {
       ToastUtil.show(i18n('cannot_read_play_url'));
       _main.updateRoom(success: false);
+      _main.scheduleAutoNext('source_failed', allowOffline: true);
       return;
     }
 

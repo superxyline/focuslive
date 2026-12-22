@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:rxdart/rxdart.dart';
 import '../models/player_state.dart';
 import '../models/player_exception.dart';
@@ -213,6 +214,9 @@ class BetterPlayerAdapter implements UnifiedPlayer {
   Future<void> setVolume(double volume) async {
     await _controller?.setVolume(volume);
   }
+
+  @override
+  Future<Uint8List?> capturePng() async => null;
 
   @override
   bool get isInitialized => _initialized;

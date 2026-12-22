@@ -26,6 +26,7 @@ class BarrageItem {
     this.onTapUp,
     this.onTapCancel,
     this.isOwn = false,
+    this.highlighted = false,
   });
 
   final String content;
@@ -35,6 +36,9 @@ class BarrageItem {
 
   /// 是否为用户自己发送的弹幕（本地回显/实际发出），渲染时加框突出
   final bool isOwn;
+
+  /// 是否为标记用户（高亮用户）的弹幕，渲染时加金色描边与半透明底
+  final bool highlighted;
   final int priority;
 
   final Color? textColor;

@@ -10,3 +10,4 @@ export './video_mask_service.dart';
 export './lan_discovery_service.dart';
 export './watch_stats_service.dart';
 export './quality_alert_service.dart';
+export './screenshot_save_service.dart';

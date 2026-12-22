@@ -64,6 +64,15 @@ class Sites {
     return supportSites.firstWhere((e) => id == e.id);
   }
 
+  /// 平台页签图标路径；未知平台返回空串。
+  static String logoOf(String id) {
+    if (id == allSite) return '';
+    for (final site in supportSites) {
+      if (site.id == id) return site.logo;
+    }
+    return '';
+  }
+
   List<Site> availableSites({bool containsAll = false}) {
     final List<String> savedIds = SettingsService.to.fav.hotAreasList.v;
     final supportedById = {for (final site in supportSites) site.id: site};

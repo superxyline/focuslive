@@ -205,6 +205,131 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsContent> {
 
             const SizedBox(height: 20),
 
+            context.buildGroupTitle(i18n('danmaku_style')),
+            const SizedBox(height: 8),
+            reactiveCard(
+              () {
+                final dm = SettingsService.to.danmaku;
+                final style = dm.danmakuDisplayStyle.v;
+                return [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final entry in const [
+                          ('scroll', 'danmaku_style_scroll'),
+                          ('top', 'danmaku_style_top'),
+                          ('bottom', 'danmaku_style_bottom'),
+                          ('list', 'danmaku_style_recent'),
+                        ])
+                          ChoiceChip(
+                            selected: style == entry.$1,
+                            showCheckmark: false,
+                            label: Text(i18n(entry.$2)),
+                            onSelected: (_) => dm.danmakuDisplayStyle.v = entry.$1,
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (style == 'scroll')
+                    _switch(
+                      theme,
+                      title: i18n('danmaku_scroll_reverse'),
+                      subtitle: i18n('danmaku_scroll_reverse_hint'),
+                      value: dm.danmakuScrollReverse.v,
+                      onChanged: (v) => dm.danmakuScrollReverse.v = v,
+                      labelColor: labelColor,
+                    ),
+                  if (style == 'top' || style == 'bottom')
+                    _slider(
+                      theme,
+                      title: i18n('danmaku_fixed_duration'),
+                      value: dm.danmakuFixedDuration.v.toDouble(),
+                      min: 2,
+                      max: 10,
+                      stepSize: 1,
+                      display: '${dm.danmakuFixedDuration.v}s',
+                      onChanged: (v) => dm.danmakuFixedDuration.v = v.round(),
+                      labelColor: labelColor,
+                      digitColor: digitColor,
+                    ),
+                  if (style == 'list')
+                    _counter(
+                      theme,
+                      title: i18n('danmaku_recent_lines'),
+                      value: dm.danmakuRecentListLines.v,
+                      min: 3,
+                      max: 20,
+                      onChanged: (v) => dm.danmakuRecentListLines.v = v,
+                      labelColor: labelColor,
+                      digitColor: digitColor,
+                    ),
+                ];
+              },
+            ),
+
+            const SizedBox(height: 20),
+
+            context.buildGroupTitle(i18n('danmaku_enhance')),
+            const SizedBox(height: 8),
+            reactiveCard(
+              () {
+                final dm = SettingsService.to.danmaku;
+                return [
+                  _switch(
+                    theme,
+                    title: i18n('danmaku_colored_only'),
+                    subtitle: i18n('danmaku_colored_only_hint'),
+                    value: dm.danmakuColoredOnly.v,
+                    onChanged: (v) => dm.danmakuColoredOnly.v = v,
+                    labelColor: labelColor,
+                  ),
+                  _switch(
+                    theme,
+                    title: i18n('danmaku_marked_highlight'),
+                    subtitle: i18n('danmaku_marked_highlight_hint'),
+                    value: dm.enableMarkedUserHighlight.v,
+                    onChanged: (v) => dm.enableMarkedUserHighlight.v = v,
+                    labelColor: labelColor,
+                  ),
+                  if (dm.markedDanmakuUsers.isNotEmpty)
+                    InkWell(
+                      onTap: () {
+                        dm.markedDanmakuUsers.v = const [];
+                        ToastUtil.show(i18n('danmaku_marked_cleared'));
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              i18n('danmaku_marked_count', args: {'n': '${dm.markedDanmakuUsers.length}'}),
+                              style: AppTextStyles.t14Muted,
+                            ),
+                            Text(
+                              i18n('clear'),
+                              style: AppTextStyles.t14.copyWith(color: theme.colorScheme.primary),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  _switch(
+                    theme,
+                    title: i18n('danmaku_show_blocked_count'),
+                    value: dm.showBlockedDanmakuCount.v,
+                    onChanged: (v) => dm.showBlockedDanmakuCount.v = v,
+                    labelColor: labelColor,
+                  ),
+                ];
+              },
+            ),
+
+            const SizedBox(height: 20),
+
             context.buildGroupTitle(i18n('gift_effects')),
             const SizedBox(height: 8),
             reactiveCard(
@@ -221,6 +346,22 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsContent> {
                   title: i18n('fullscreen_gift_card'),
                   value: SettingsService.to.danmaku.showFullscreenGiftCard.v,
                   onChanged: (v) => SettingsService.to.danmaku.showFullscreenGiftCard.v = v,
+                  labelColor: labelColor,
+                ),
+                _switch(
+                  theme,
+                  title: i18n('gift_card_platform_theme'),
+                  subtitle: i18n('gift_card_platform_theme_hint'),
+                  value: SettingsService.to.danmaku.giftCardPlatformTheme.v,
+                  onChanged: (v) => SettingsService.to.danmaku.giftCardPlatformTheme.v = v,
+                  labelColor: labelColor,
+                ),
+                _switch(
+                  theme,
+                  title: i18n('super_chat_platform_theme'),
+                  subtitle: i18n('super_chat_platform_theme_hint'),
+                  value: SettingsService.to.danmaku.superChatPlatformTheme.v,
+                  onChanged: (v) => SettingsService.to.danmaku.superChatPlatformTheme.v = v,
                   labelColor: labelColor,
                 ),
                 _anchorRow(theme, labelColor),
@@ -381,7 +522,7 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsContent> {
                   onChanged: (v) => SettingsService.to.danmaku.collapseRepeatedDanmaku.v = v,
                   labelColor: labelColor,
                 ),
-                if (SettingsService.to.danmaku.collapseRepeatedDanmaku.v)
+                if (SettingsService.to.danmaku.collapseRepeatedDanmaku.v) ...[
                   _counter(
                     theme,
                     title: i18n('repeated_danmaku_window'),
@@ -392,6 +533,15 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsContent> {
                     labelColor: labelColor,
                     digitColor: digitColor,
                   ),
+                  _switch(
+                    theme,
+                    title: i18n('danmaku_repeat_show_count'),
+                    subtitle: i18n('danmaku_repeat_show_count_hint'),
+                    value: SettingsService.to.danmaku.collapseRepeatedShowCount.v,
+                    onChanged: (v) => SettingsService.to.danmaku.collapseRepeatedShowCount.v = v,
+                    labelColor: labelColor,
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: 20),

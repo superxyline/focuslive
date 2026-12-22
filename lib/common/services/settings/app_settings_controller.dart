@@ -36,6 +36,14 @@ class AppSettingsController extends GetxController {
   final RxBool preferRealOnlineCounts = hiveBool('preferRealOnlineCounts', false);
   /// 斗鱼热门/分区列表是否过滤轮播（回放）直播间；长按斗鱼页签或在列表设置里切换
   final RxBool hideDouyuReplay = hiveBool('hideDouyuReplay', false);
+  /// 平台页签是否显示平台图标（关注/搜索页）
+  final RxBool showPlatformTabLogo = hiveBool('showPlatformTabLogo', true);
+  /// 关注页是否隐藏当前没有直播间的平台页签
+  final RxBool hideEmptyFavoriteSites = hiveBool('hideEmptyFavoriteSites', false);
+  /// 搜索页是否显示「只看已关注」快速筛选
+  final RxBool enableSearchFavoritesFilter = hiveBool('enableSearchFavoritesFilter', true);
+  /// 播放页是否显示定时关闭倒计时
+  final RxBool showTimerCountdown = hiveBool('showTimerCountdown', true);
   late final RxList<String> realOnlinePlatforms = hiveStringList('realOnlinePlatforms', defaultRealOnlinePlatforms);
 
   late final RxList<String> savedMenuIds = hiveStringList('savedMenuIds', HomeMenu.values.map((e) => e.id).toList());
@@ -126,6 +134,10 @@ class AppSettingsController extends GetxController {
       'enableHighRefreshRate': enableHighRefreshRate.v,
       'preferRealOnlineCounts': preferRealOnlineCounts.v,
       'hideDouyuReplay': hideDouyuReplay.v,
+      'showPlatformTabLogo': showPlatformTabLogo.v,
+      'hideEmptyFavoriteSites': hideEmptyFavoriteSites.v,
+      'enableSearchFavoritesFilter': enableSearchFavoritesFilter.v,
+      'showTimerCountdown': showTimerCountdown.v,
       'realOnlinePlatforms': realOnlinePlatforms.v,
       'savedMenuIds': savedMenuIds.v,
       'useLiquidGlass': useLiquidGlass.v,
@@ -150,6 +162,10 @@ class AppSettingsController extends GetxController {
     enableHighRefreshRate.v = json['enableHighRefreshRate'] ?? true;
     preferRealOnlineCounts.v = json['preferRealOnlineCounts'] ?? false;
     hideDouyuReplay.v = json['hideDouyuReplay'] ?? false;
+    showPlatformTabLogo.v = json['showPlatformTabLogo'] ?? true;
+    hideEmptyFavoriteSites.v = json['hideEmptyFavoriteSites'] ?? false;
+    enableSearchFavoritesFilter.v = json['enableSearchFavoritesFilter'] ?? true;
+    showTimerCountdown.v = json['showTimerCountdown'] ?? true;
     realOnlinePlatforms.v = List<String>.from(json['realOnlinePlatforms'] ?? defaultRealOnlinePlatforms);
     _removeUnsupportedOnlinePlatforms();
     savedMenuIds.v = List<String>.from(json['savedMenuIds'] ?? HomeMenu.values.map((e) => e.id).toList());
@@ -174,6 +190,10 @@ class AppSettingsController extends GetxController {
       'enableHighRefreshRate': app['enableHighRefreshRate'] ?? true,
       'preferRealOnlineCounts': app['preferRealOnlineCounts'] ?? false,
       'hideDouyuReplay': app['hideDouyuReplay'] ?? false,
+      'showPlatformTabLogo': app['showPlatformTabLogo'] ?? true,
+      'hideEmptyFavoriteSites': app['hideEmptyFavoriteSites'] ?? false,
+      'enableSearchFavoritesFilter': app['enableSearchFavoritesFilter'] ?? true,
+      'showTimerCountdown': app['showTimerCountdown'] ?? true,
       'realOnlinePlatforms': normalizeRealOnlinePlatforms(
         List<String>.from(app['realOnlinePlatforms'] ?? defaultRealOnlinePlatforms),
       ),

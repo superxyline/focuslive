@@ -11,6 +11,7 @@ import 'bilibili_gift_v2.dart';
 
 import 'package:pure_live/core/common/core_log.dart';
 import 'package:pure_live/common/models/live_message.dart';
+import 'package:pure_live/core/sites.dart';
 import 'package:pure_live/core/common/convert_helper.dart';
 import 'package:pure_live/core/common/web_socket_util.dart';
 import 'package:pure_live/core/interface/live_danmaku.dart';
@@ -416,6 +417,7 @@ class BiliBiliDanmaku implements LiveDanmaku {
           price: obj["data"]["price"],
           startTime: DateTime.fromMillisecondsSinceEpoch(obj["data"]["start_time"] * 1000),
           userName: obj["data"]["user_info"]["uname"].toString(),
+          platform: Sites.bilibiliSite,
         );
         var liveMsg = LiveMessage(
           type: LiveMessageType.superChat,

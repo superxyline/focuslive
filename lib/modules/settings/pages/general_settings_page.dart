@@ -62,6 +62,30 @@ class GeneralSettingsPage extends GetView<SettingsService> {
               icon: Icons.access_time_rounded,
             ),
             context.buildSwitchTile(
+              title: i18n('show_platform_tab_logo'),
+              subtitle: i18n('show_platform_tab_logo_subtitle'),
+              value: SettingsService.to.app.showPlatformTabLogo,
+              icon: Icons.tv_rounded,
+            ),
+            context.buildSwitchTile(
+              title: i18n('hide_empty_favorite_sites'),
+              subtitle: i18n('hide_empty_favorite_sites_subtitle'),
+              value: SettingsService.to.app.hideEmptyFavoriteSites,
+              icon: Icons.visibility_off_rounded,
+            ),
+            context.buildSwitchTile(
+              title: i18n('enable_search_favorites_filter'),
+              subtitle: i18n('enable_search_favorites_filter_subtitle'),
+              value: SettingsService.to.app.enableSearchFavoritesFilter,
+              icon: Icons.filter_alt_rounded,
+            ),
+            context.buildSwitchTile(
+              title: i18n('show_timer_countdown'),
+              subtitle: i18n('show_timer_countdown_subtitle'),
+              value: SettingsService.to.app.showTimerCountdown,
+              icon: Icons.timer_outlined,
+            ),
+            context.buildSwitchTile(
               title: i18n('splash_animation'),
               subtitle: i18n("splash_animation_subtitle"),
               value: SettingsService.to.app.showSplashPage,

@@ -42,8 +42,24 @@ class SearchPage extends GetView<pure_live.SearchController> {
               controller: controller.tabController,
               padding: EdgeInsets.zero,
               tabs: [
-                Tab(text: i18n('site_all')),
-                ...Sites().availableSites().map((e) => Tab(text: e.name)),
+                Tab(
+                  child: PlatformTab(
+                    siteId: Sites.allSite,
+                    label: i18n('site_all'),
+                    tabController: controller.tabController,
+                    index: 0,
+                  ),
+                ),
+                ...Sites().availableSites().asMap().entries.map(
+                  (e) => Tab(
+                    child: PlatformTab(
+                      siteId: e.value.id,
+                      label: e.value.name,
+                      tabController: controller.tabController,
+                      index: e.key + 1,
+                    ),
+                  ),
+                ),
               ],
               isScrollable: true,
             ),
@@ -73,8 +89,19 @@ class SearchPage extends GetView<pure_live.SearchController> {
         subtitle: i18n('native_search_desc'),
       );
     }
-    if (controller.results.isEmpty) {
+    final visibleResults = controller.visibleResults;
+    if (visibleResults.isEmpty) {
       final filteredOffline = controller.hasFilteredOfflineResults;
+      if (controller.onlyFavorites.v && controller.results.isNotEmpty) {
+        return AppStatusView(
+          type: AppStatusType.empty,
+          icon: Icons.favorite_border_rounded,
+          title: i18n('search_no_favorite_results'),
+          subtitle: '',
+          buttonText: i18n('search_show_all_results'),
+          onButtonPressed: () => controller.onlyFavorites.value = false,
+        );
+      }
       // 有平台被风控拦截（抖音 verify_check）时，「全部」页签也要给出网页搜索出口，
       // 否则用户只能干看着「没有找到直播间」。
       final webSearchPlatform = controller.webSearchPlatformId.v;
@@ -142,10 +169,10 @@ class SearchPage extends GetView<pure_live.SearchController> {
                       ),
                       delegate: SliverChildBuilderDelegate(
                         (context, index) {
-                          final room = controller.results[index];
+                          final room = visibleResults[index];
                           return RoomCard(key: ValueKey('${room.platform}:${room.roomId}'), room: room, dense: true);
                         },
-                        childCount: controller.results.length,
+                        childCount: visibleResults.length,
                         addAutomaticKeepAlives: false,
                         addRepaintBoundaries: false,
                       ),
@@ -217,6 +244,15 @@ class _SearchOptions extends StatelessWidget {
                     selected: controller.includeOffline.v,
                     onSelected: controller.setIncludeOffline,
                   ),
+                  if (SettingsService.to.app.enableSearchFavoritesFilter.v) ...[
+                    const SizedBox(width: 8),
+                    FilterChip(
+                      avatar: const Icon(Icons.favorite_rounded, size: 17),
+                      label: Text(i18n('search_only_favorites')),
+                      selected: controller.onlyFavorites.v,
+                      onSelected: (v) => controller.onlyFavorites.value = v,
+                    ),
+                  ],
                   const SizedBox(width: 8),
                   PopupMenuButton<LiveSearchSortMode>(
                     initialValue: controller.sortMode.v,

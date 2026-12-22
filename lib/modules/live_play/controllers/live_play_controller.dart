@@ -68,6 +68,8 @@ class LivePlayController extends GetxController
 
   final Rx<LivePlayState> state = const LivePlayState().obs;
   final RxList<LiveMessage> danmakuMessages = <LiveMessage>[].obs;
+  /// 本房间被屏蔽/过滤掉的弹幕计数（屏蔽词、用户、彩色过滤、重复过滤等）
+  final RxInt blockedDanmakuCount = 0.obs;
   final Rxn<LiveMessage> localGiftEffect = Rxn<LiveMessage>();
 
   /// 醒目留言(SC)全屏弹出状态。UI 监听它做全屏左下角卡片展示，
@@ -414,6 +416,109 @@ class LivePlayController extends GetxController
       next.removeRange(0, next.length - _maxDanmakuHistory);
     }
     danmakuMessages.assignAll(next);
+  }
+
+  void recordBlockedDanmaku() {
+    if (isClosed) return;
+    if (!SettingsService.to.danmaku.showBlockedDanmakuCount.v) return;
+    blockedDanmakuCount.value = blockedDanmakuCount.value + 1;
+  }
+
+  /// 重复弹幕合并计数：把列表中对应的那条消息文案更新为「原文 ×N」，
+  /// 并同步给画面弹幕覆盖层（不新增列表条目，保持一条合并显示）。
+  void bumpRepeatedDanmaku(LiveMessage msg, int count) {
+    if (isClosed) return;
+    final base = msg.message.trim();
+    if (base.isEmpty) return;
+    final prefix = '$base ×';
+    LiveMessage build(LiveMessage src) => LiveMessage(
+      type: src.type,
+      userName: src.userName,
+      userId: src.userId,
+      message: '$base ×$count',
+      data: src.data,
+      color: src.color,
+      userLevel: src.userLevel,
+      fansLevel: src.fansLevel,
+      fansName: src.fansName,
+      isLocal: src.isLocal,
+      messageId: src.messageId,
+      sentAt: src.sentAt,
+    );
+
+    for (int i = _pendingDanmakuMessages.length - 1; i >= 0; i--) {
+      final m = _pendingDanmakuMessages[i];
+      if (m.type == LiveMessageType.chat && (m.message == base || m.message.startsWith(prefix))) {
+        final updated = build(m);
+        _pendingDanmakuMessages[i] = updated;
+        state.value.player.videoController?.sendDanmaku(updated);
+        return;
+      }
+    }
+    for (int i = danmakuMessages.length - 1; i >= 0; i--) {
+      final m = danmakuMessages[i];
+      if (m.type == LiveMessageType.chat && (m.message == base || m.message.startsWith(prefix))) {
+        final updated = build(m);
+        final next = List<LiveMessage>.from(danmakuMessages);
+        next[i] = updated;
+        danmakuMessages.assignAll(next);
+        state.value.player.videoController?.sendDanmaku(updated);
+        return;
+      }
+    }
+    // 原消息已被历史截断：作为一条新弹幕显示
+    final updated = build(msg);
+    addDanmakuMessage(updated);
+    state.value.player.videoController?.sendDanmaku(updated);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 关播 / 取流失败 / 播放失败自动切换下一个已关注直播间
+  // ---------------------------------------------------------------------------
+  Timer? _autoNextTimer;
+  int _autoNextToken = 0;
+
+  void cancelAutoNext() {
+    _autoNextTimer?.cancel();
+    _autoNextTimer = null;
+    _autoNextToken++;
+  }
+
+  void scheduleAutoNext(String reason, {bool allowOffline = false}) {
+    if (isClosed || _ownerClosed) return;
+    if (!SettingsService.to.player.enableAutoNextRoom.v) return;
+    if (_autoNextTimer != null) return;
+    final candidate = _pickNextFavoriteRoom(allowOffline: allowOffline);
+    if (candidate == null) return;
+    final token = ++_autoNextToken;
+    final name = (candidate.nick ?? '').trim().isNotEmpty ? candidate.nick!.trim() : (candidate.title ?? '');
+    ToastUtil.show(i18n('auto_next_room_tip', args: {'name': name, 'seconds': '3'}));
+    _autoNextTimer = Timer(const Duration(seconds: 3), () {
+      if (token != _autoNextToken || isClosed) return;
+      _autoNextTimer = null;
+      if (!SettingsService.to.player.enableAutoNextRoom.v) return;
+      unawaited(switchRoom(candidate));
+    });
+  }
+
+  LiveRoom? _pickNextFavoriteRoom({required bool allowOffline}) {
+    final favs = List<LiveRoom>.from(SettingsService.to.fav.favoriteRooms.v);
+    if (favs.isEmpty) return null;
+    final currentKey = state.value.room.detail?.identityKey ?? room.identityKey;
+    final idx = favs.indexWhere((r) => r.identityKey == currentKey);
+    final ordered = <LiveRoom>[];
+    for (int i = 1; i <= favs.length; i++) {
+      ordered.add(favs[(idx + i) % favs.length]);
+    }
+    final live = ordered
+        .where((r) => r.identityKey != currentKey && r.liveStatus == LiveStatus.live && r.isRecord != true)
+        .toList();
+    if (live.isNotEmpty) return live.first;
+    if (!allowOffline) return null;
+    for (final r in ordered) {
+      if (r.identityKey != currentKey) return r;
+    }
+    return null;
   }
 
   void removeDanmakuWhere(bool Function(LiveMessage message) predicate) {
@@ -831,6 +936,7 @@ class LivePlayController extends GetxController
     _danmakuFlushTimer = null;
     _pendingDanmakuMessages.clear();
     danmakuMessages.clear();
+    blockedDanmakuCount.value = 0;
     clearRenderedDanmaku();
   }
 
@@ -937,6 +1043,7 @@ class LivePlayController extends GetxController
         stackTrace: stackTrace,
       );
       updateRoom(success: false);
+      scheduleAutoNext('source_failed', allowOffline: true);
     }
   }
 
@@ -952,6 +1059,7 @@ class LivePlayController extends GetxController
       liveRoom.liveStatus == LiveStatus.banned ? i18n('server_error_retry_later') : i18n('stream_not_live'),
     );
     _restoreQualityAndLines();
+    scheduleAutoNext('offline');
   }
 
   void _handleUnknownStatus() {
@@ -961,6 +1069,7 @@ class LivePlayController extends GetxController
       setNormalScreen();
       GlobalPlayerState.to.isFullscreen.value = false;
       GlobalPlayerState.to.isWindowFullscreen.value = false;
+      scheduleAutoNext('unknown', allowOffline: true);
     }
   }
 
@@ -976,6 +1085,7 @@ class LivePlayController extends GetxController
   }
 
   Future<void> switchRoom(LiveRoom newRoom) async {
+    cancelAutoNext();
     // Fence any room-detail/play-quality request that was started before this
     // switch. Its late result must not restore the previous room or socket.
     invalidateRoomLoad();
@@ -1230,6 +1340,7 @@ class LivePlayController extends GetxController
   @override
   void onClose() {
     _ownerClosed = true;
+    cancelAutoNext();
     _roomLoadEpoch++;
     _douyinWebLine?.dispose();
     WidgetsBinding.instance.removeObserver(this);

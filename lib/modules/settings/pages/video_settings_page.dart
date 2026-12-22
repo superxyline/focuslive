@@ -65,6 +65,12 @@ class VideoSettingsPage extends GetView<SettingsService> {
               subtitle: i18n("volume_boost_subtitle"),
               value: SettingsService.to.player.enableVolumeBoost,
             ),
+            context.buildSwitchTile(
+              icon: Remix.bookmark_3_line,
+              title: i18n("remember_room_volume"),
+              subtitle: i18n("remember_room_volume_subtitle"),
+              value: SettingsService.to.player.rememberRoomVolume,
+            ),
           ]),
 
           const SizedBox(height: 20),
@@ -192,6 +198,18 @@ class VideoSettingsPage extends GetView<SettingsService> {
                 value: SettingsService.to.player.gravityAutoFullscreen,
                 icon: Remix.smartphone_line,
               ),
+            context.buildSwitchTile(
+              title: i18n('auto_next_room'),
+              subtitle: i18n('auto_next_room_subtitle'),
+              value: SettingsService.to.player.enableAutoNextRoom,
+              icon: Remix.skip_forward_line,
+            ),
+            context.buildSwitchTile(
+              title: i18n('enable_screenshot'),
+              subtitle: i18n('enable_screenshot_subtitle'),
+              value: SettingsService.to.player.enableScreenshot,
+              icon: Remix.camera_line,
+            ),
           ]),
 
           const SizedBox(height: 20),

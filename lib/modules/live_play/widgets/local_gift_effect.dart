@@ -38,7 +38,7 @@ class _LocalGiftEffectViewState extends State<LocalGiftEffectView> with SingleTi
   String get _emoji {
     final value = _data['emoji'];
     if (value is String && value.isNotEmpty) return value;
-    return '🎁';
+    return giftEmojiForName(_giftName);
   }
 
   String get _giftName {

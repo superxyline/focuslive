@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:pure_live/common/models/live_room.dart';
 import 'package:pure_live/player/models/player_exception.dart';
@@ -34,6 +36,9 @@ class WebVideoAdapter implements UnifiedPlayer {
 
   @override
   Future<void> setVolume(double volume) => _unsupported();
+
+  @override
+  Future<Uint8List?> capturePng() => _unsupported();
 
   @override
   Widget getVideoWidget() => _unsupported();

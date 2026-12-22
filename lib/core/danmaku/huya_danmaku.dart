@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:pure_live/core/common/core_log.dart';
 import 'package:pure_live/common/models/live_message.dart';
+import 'package:pure_live/core/sites.dart';
 import 'package:pure_live/core/tars/huya_user_id.dart';
 import 'package:pure_live/core/danmaku/huya_gift_catalog.dart';
 import 'package:pure_live/pkg/tars/net/base_tars_http.dart';
@@ -340,6 +341,7 @@ class HuyaDanmaku implements LiveDanmaku {
           price: price,
           startTime: startTime,
           userName: item.tMessageUser.sNick.trim(),
+          platform: Sites.huyaSite,
         ),
       );
     }

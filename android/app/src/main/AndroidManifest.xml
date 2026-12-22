@@ -9,6 +9,8 @@
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
   <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+  <!-- 仅 Android 9 及以下把截图写入系统相册需要；Android 10+ 走 MediaStore 无需权限 -->
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
   <!-- Permissions options for the `storage` group -->
   <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
   <!-- Internet access permissions. -->

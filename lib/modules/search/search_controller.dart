@@ -22,6 +22,16 @@ class SearchController extends GetxController with GetSingleTickerProviderStateM
   /// verify_check）。空串表示没有这种情况。
   final webSearchPlatformId = ''.obs;
   final includeOffline = true.obs;
+  /// 快速筛选：只看已关注的直播间
+  final onlyFavorites = false.obs;
+
+  /// 应用「只看已关注」快速筛选后的结果（未开启时等同于 results）
+  List<LiveRoom> get visibleResults {
+    if (!onlyFavorites.v) return results;
+    final keys = SettingsService.to.fav.favoriteRooms.v.map((r) => r.identityKey).toSet();
+    return results.where((r) => keys.contains(r.identityKey)).toList();
+  }
+
   final sortMode = LiveSearchSortMode.smart.obs;
   final ScrollController scrollController = createPureLiveScrollController();
   bool _isWebView2Available = true;

@@ -278,10 +278,19 @@ class BarrageEngine extends FlameGame with TapCallbacks {
 
       if (entry.item.type == BarrageType.scroll) {
         final deltaMs = nowMs - entry.lastUpdateTime;
-        entry.x -= entry.speed * deltaMs / 1000.0;
-        entry.lastUpdateTime = nowMs;
-        if (entry.x + entry.width < 0) {
-          entry.active = false;
+        if (_config.scrollReverse) {
+          // 从左向右滚动：x 递增，右缘离开屏幕后回收
+          entry.x += entry.speed * deltaMs / 1000.0;
+          entry.lastUpdateTime = nowMs;
+          if (entry.x > size.x) {
+            entry.active = false;
+          }
+        } else {
+          entry.x -= entry.speed * deltaMs / 1000.0;
+          entry.lastUpdateTime = nowMs;
+          if (entry.x + entry.width < 0) {
+            entry.active = false;
+          }
         }
       } else {
         if (nowMs >= entry.expireTime) {
@@ -380,7 +389,7 @@ class BarrageEngine extends FlameGame with TapCallbacks {
       picture = _renderer.buildPicture(layoutResult);
       _pictureCache.put(cacheKey, picture);
     }
-    double startX = size.x;
+    double startX = resolvedConfig.scrollReverse ? -layoutResult.width : size.x;
     double startY =
         _getTopOffset() +
         (trackIndex * resolvedConfig.trackHeight) +
@@ -422,7 +431,8 @@ class BarrageEngine extends FlameGame with TapCallbacks {
         if (entry.track == track.index) {
           totalSpeed += entry.speed;
           count++;
-          if (youngestEntry == null || entry.x > youngestEntry.x) {
+          if (youngestEntry == null ||
+              (_config.scrollReverse ? entry.x < youngestEntry.x : entry.x > youngestEntry.x)) {
             youngestEntry = entry;
           }
         }
@@ -431,7 +441,7 @@ class BarrageEngine extends FlameGame with TapCallbacks {
       track.avgSpeed = count == 0 ? 0.0 : totalSpeed / count;
       track.density = size.x > 0 ? (count * 150.0) / size.x : 0.0;
       if (youngestEntry != null) {
-        track.lastRight = youngestEntry.x + youngestEntry.width;
+        track.lastRight = _config.scrollReverse ? youngestEntry.x : youngestEntry.x + youngestEntry.width;
         track.lastEntry = youngestEntry;
       } else {
         if (!track.locked) {
@@ -476,6 +486,8 @@ class BarrageEngine extends FlameGame with TapCallbacks {
               ..strokeWidth = 2.0
               ..color = const Color(0xFF4A9EFF),
           );
+        } else if (entry.item.highlighted) {
+          _drawHighlightFrame(canvas, entry);
         }
         canvas.restore();
       }
@@ -502,6 +514,8 @@ class BarrageEngine extends FlameGame with TapCallbacks {
               ..strokeWidth = 2.0
               ..color = const Color(0xFF4A9EFF),
           );
+        } else if (entry.item.highlighted) {
+          _drawHighlightFrame(canvas, entry);
         }
         canvas.restore();
         canvas.restore();
@@ -514,6 +528,20 @@ class BarrageEngine extends FlameGame with TapCallbacks {
     final bounds = Rect.fromLTWH(-3, -3, entry.width + 6, entry.height + 6);
     final rrect = RRect.fromRectAndRadius(bounds, const Radius.circular(5));
     canvas.drawRRect(rrect, Paint()..color = const Color(0x59000000));
+  }
+
+  /// 标记用户弹幕：半透明金色底 + 金色描边
+  void _drawHighlightFrame(Canvas canvas, BarrageEntry entry) {
+    final bounds = Rect.fromLTWH(-3, -3, entry.width + 6, entry.height + 6);
+    final rrect = RRect.fromRectAndRadius(bounds, const Radius.circular(5));
+    canvas.drawRRect(rrect, Paint()..color = const Color(0x40FFD166));
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = const Color(0xFFFFD166),
+    );
   }
 
   void clear() {

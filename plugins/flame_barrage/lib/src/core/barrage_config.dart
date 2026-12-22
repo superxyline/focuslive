@@ -25,6 +25,7 @@ class BarrageConfig {
     this.maxPendingAge = const Duration(seconds: 5),
     this.emitInterval = 0.1,
     this.baseSpeed = 120.0,
+    this.scrollReverse = false,
     this.strokeWidth = 1.0,
     this.overlapSafeGap = 40.0,
     this.noEmojiMode = false,
@@ -94,6 +95,10 @@ class BarrageConfig {
   /// The internal pixel-per-second velocity reference mapping baseline tracking constraint.
   final double baseSpeed;
 
+  /// Scroll direction for ordinary scrolling barrages.
+  /// `false` (default) moves right-to-left; `true` moves left-to-right.
+  final bool scrollReverse;
+
   /// The mandatory clearance width buffer required between tailgating elements to avoid overlap.
   final double overlapSafeGap;
 
@@ -143,6 +148,7 @@ class BarrageConfig {
     Duration? maxPendingAge,
     double? emitInterval,
     double? baseSpeed,
+    bool? scrollReverse,
     double? overlapSafeGap,
     bool? noEmojiMode,
     int? barragePoolMaxSize,
@@ -172,6 +178,7 @@ class BarrageConfig {
       maxPendingAge: maxPendingAge ?? this.maxPendingAge,
       emitInterval: emitInterval ?? this.emitInterval,
       baseSpeed: baseSpeed ?? this.baseSpeed,
+      scrollReverse: scrollReverse ?? this.scrollReverse,
       overlapSafeGap: overlapSafeGap ?? this.overlapSafeGap,
       noEmojiMode: noEmojiMode ?? this.noEmojiMode,
       barragePoolMaxSize: barragePoolMaxSize ?? this.barragePoolMaxSize,
@@ -206,6 +213,7 @@ class BarrageConfig {
         other.maxPendingAge == maxPendingAge &&
         other.emitInterval == emitInterval &&
         other.baseSpeed == baseSpeed &&
+        other.scrollReverse == scrollReverse &&
         other.overlapSafeGap == overlapSafeGap &&
         other.noEmojiMode == noEmojiMode &&
         other.barragePoolMaxSize == barragePoolMaxSize &&
@@ -236,6 +244,8 @@ class BarrageConfig {
       maxPendingCount,
       maxPendingAge,
       emitInterval,
+      baseSpeed,
+      scrollReverse,
       overlapSafeGap,
       noEmojiMode,
       barragePoolMaxSize,

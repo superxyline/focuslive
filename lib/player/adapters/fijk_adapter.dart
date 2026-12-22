@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:rxdart/rxdart.dart';
 import '../models/player_state.dart';
 import '../models/player_exception.dart';
@@ -233,6 +234,9 @@ class FijkAdapter implements UnifiedPlayer {
   Future<void> setVolume(double volume) async {
     await _player.setVolume(volume);
   }
+
+  @override
+  Future<Uint8List?> capturePng() async => null;
 
   // =========================
   // GETTER

@@ -141,6 +141,10 @@ class LiveSuperChatMessage {
   final String backgroundBottomColor;
   final String? messageFontColor;
   final String? nameColor;
+
+  /// 来源平台（bilibili / huya / ...），用于按平台主题色渲染卡片；
+  /// 旧数据或未知来源为空串。
+  final String platform;
   LiveSuperChatMessage({
     this.id = 0,
     this.messageId = '',
@@ -154,5 +158,6 @@ class LiveSuperChatMessage {
     required this.userName,
     this.messageFontColor,
     this.nameColor,
+    this.platform = '',
   });
 }

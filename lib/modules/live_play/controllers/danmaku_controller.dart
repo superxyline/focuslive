@@ -272,26 +272,43 @@ class DanmakuController extends GetxController {
       if (!_acceptsCallback(engine, key, token)) return;
       debugPrint('DBG onMessage type=${msg.type} user=${msg.userName} msg=${msg.message}');
       if (msg.type == LiveMessageType.chat) {
-        if (!_messageGate.accepts(msg) || _isBlocked(msg)) return;
-        final danmakuSettings = SettingsService.to.danmaku;
-        // 精确重复合并：短窗口内不同账号刷同文案只显示首条（本地弹幕不参与）
-        if (!_repeatedMessageFilter.accepts(
-          msg,
-          enabled: danmakuSettings.collapseRepeatedDanmaku.v,
-          window: Duration(seconds: danmakuSettings.repeatedDanmakuWindowSeconds.v.clamp(1, 30)),
-        )) {
-          return;
-        }
-        // 相似弹幕过滤：编辑距离相似度达到阈值的近重复消息丢弃（本地弹幕不参与）
-        if (!msg.isLocal &&
-            danmakuSettings.enableDanmakuSimilarityFilter.v &&
-            !_similarityFilter.shouldDisplay(msg.message)) {
+        if (!_messageGate.accepts(msg)) return;
+        if (_isBlocked(msg)) {
+          _main.recordBlockedDanmaku();
           return;
         }
         // B站服务器会把自己发送的弹幕回显回来：按 uid 标记 isLocal，
         // 视频画面加框突出（发送端不再本地合成，避免重复显示）
         if (room.platform == Sites.bilibiliSite && _main.isOwnBilibiliMessage(msg.userId)) {
           msg = _main.rebuildMessageAsLocal(msg);
+        }
+        final danmakuSettings = SettingsService.to.danmaku;
+        // 只显示彩色弹幕：过滤白色/近白色普通弹幕（本地弹幕不受影响）
+        if (danmakuSettings.danmakuColoredOnly.v && !msg.isLocal && !_isColoredDanmaku(msg)) {
+          _main.recordBlockedDanmaku();
+          return;
+        }
+        // 精确重复合并：短窗口内不同账号刷同文案只显示首条（本地弹幕不参与）；
+        // 开启「显示合并次数」时把重复次数合并回同一条消息（原文 ×N）。
+        final repeatCount = _repeatedMessageFilter.consume(
+          msg,
+          enabled: danmakuSettings.collapseRepeatedDanmaku.v,
+          window: Duration(seconds: danmakuSettings.repeatedDanmakuWindowSeconds.v.clamp(1, 30)),
+        );
+        if (repeatCount > 1) {
+          if (danmakuSettings.collapseRepeatedShowCount.v) {
+            _main.bumpRepeatedDanmaku(msg, repeatCount);
+          } else {
+            _main.recordBlockedDanmaku();
+          }
+          return;
+        }
+        // 相似弹幕过滤：编辑距离相似度达到阈值的近重复消息丢弃（本地弹幕不参与）
+        if (!msg.isLocal &&
+            danmakuSettings.enableDanmakuSimilarityFilter.v &&
+            !_similarityFilter.shouldDisplay(msg.message)) {
+          _main.recordBlockedDanmaku();
+          return;
         }
         if (!_maskedNameNoticeShown &&
             room.platform == Sites.bilibiliSite &&
@@ -342,6 +359,12 @@ class DanmakuController extends GetxController {
 
   bool _acceptsCallback(LiveDanmaku engine, String key, int token) {
     return token == _sessionToken && identical(_liveDanmaku, engine) && (_sessionKey == key || _connectingKey == key);
+  }
+
+  /// 彩色弹幕判定：非白/近白（R/G/B 全部 ≥ 230 视为白色普通弹幕）
+  bool _isColoredDanmaku(LiveMessage message) {
+    final c = message.color;
+    return !(c.r >= 230 && c.g >= 230 && c.b >= 230);
   }
 
   bool _isBlocked(LiveMessage message) {

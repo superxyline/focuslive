@@ -8,6 +8,7 @@ import 'package:pure_live/modules/live_play/controllers/player_state.dart';
 import 'package:pure_live/modules/live_play/states/load_type.dart';
 import 'package:pure_live/modules/live_play/states/live_play_state.dart';
 import 'package:pure_live/modules/live_play/controllers/player_controller.dart';
+import 'package:pure_live/modules/live_play/widgets/danmaku_list_view.dart' show parseEmojis;
 import 'package:pure_live/modules/live_play/widgets/video_player/video_controller.dart';
 import 'package:pure_live/common/services/display_mode_service.dart';
 import 'package:qr_flutter/qr_flutter.dart' show QrVersions;
@@ -1194,9 +1195,15 @@ class _TvDanmakuOverlayState extends State<_TvDanmakuOverlay> {
   /// 用 TextPainter 精确测量一条弹幕的实际宽度（估算在 emoji / 宽字符下偏差大）。
   /// TV 端弹幕只显示正文，不带昵称。
   double _measureWidth(LiveMessage m, double fontSize) {
+    final dm = SettingsService.to.danmaku;
+    final color = Color.fromARGB(255, m.color.r, m.color.g, m.color.b);
     final painter = TextPainter(
-      text: TextSpan(text: m.message, style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w500)),
+      text: TextSpan(
+        style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w500),
+        children: dm.noEmojiMode.v ? [TextSpan(text: m.message)] : parseEmojis(m.message, fontSize, color),
+      ),
       textDirection: TextDirection.ltr,
+      maxLines: 1,
     )..layout();
     return painter.width;
   }
@@ -1378,22 +1385,41 @@ class _TvDanmakuOverlayState extends State<_TvDanmakuOverlay> {
                 Positioned(
                   left: w - item.t * (w + _itemWidth(item, fontSize)),
                   top: item.lane * _laneH,
-                  child: Text(
-                    // TV 端只飘正文，不带昵称（与手机端全屏弹幕一致）。
-                    item.message.message,
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontSize: fontSize,
-                      fontWeight: FontWeight.w500,
-                      color: (useOriginalColor
-                              ? Color.fromARGB(
-                                  255, item.message.color.r, item.message.color.g, item.message.color.b)
-                              : Colors.white)
-                          .withValues(alpha: opacity),
-                      shadows: const [
-                        Shadow(blurRadius: 4, color: Colors.black, offset: Offset(1, 1)),
-                      ],
-                    ),
+                  child: Builder(
+                    builder: (_) {
+                      final msg = item.message;
+                      final marked =
+                          dm.enableMarkedUserHighlight.v && dm.isMarkedUser(msg.userName);
+                      final color = (marked
+                              ? const Color(0xFFFFD166)
+                              : (useOriginalColor
+                                    ? Color.fromARGB(255, msg.color.r, msg.color.g, msg.color.b)
+                                    : Colors.white))
+                          .withValues(alpha: opacity);
+                      final style = TextStyle(
+                        fontSize: fontSize,
+                        fontWeight: marked ? FontWeight.w700 : FontWeight.w500,
+                        color: color,
+                        shadows: const [
+                          Shadow(blurRadius: 4, color: Colors.black, offset: Offset(1, 1)),
+                        ],
+                      );
+                      if (dm.noEmojiMode.v) {
+                        return Text(
+                          // TV 端只飘正文，不带昵称（与手机端全屏弹幕一致）。
+                          msg.message,
+                          maxLines: 1,
+                          style: style,
+                        );
+                      }
+                      return Text.rich(
+                        TextSpan(
+                          style: style,
+                          children: parseEmojis(msg.message, fontSize, color),
+                        ),
+                        maxLines: 1,
+                      );
+                    },
                   ),
                 ),
             ],

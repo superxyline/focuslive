@@ -12,7 +12,7 @@ class SpeedStrategy {
     required BarrageTrack targetTrack,
   }) {
     final last = targetTrack.lastEntry;
-    if (last == null) {
+    if (last == null || config.scrollReverse) {
       return config.baseSpeed;
     }
 

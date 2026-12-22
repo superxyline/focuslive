@@ -334,6 +334,28 @@ class DanmakuListViewState extends State<DanmakuListView> {
                         onPressed: _resumeAutoScroll,
                       ),
                     ),
+                  // Positioned 必须是 Stack 的直接子节点，Obx 只能包在 Positioned 里面
+                  Positioned(
+                    left: 10,
+                    top: 8,
+                    child: Obx(() {
+                      final dm = SettingsService.to.danmaku;
+                      final count = controller.blockedDanmakuCount.value;
+                      if (!dm.showBlockedDanmakuCount.v || count <= 0) return const SizedBox.shrink();
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Get.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Get.theme.colorScheme.outline.withValues(alpha: 0.2)),
+                        ),
+                        child: Text(
+                          i18n('danmaku_blocked_count', args: {'count': '$count'}),
+                          style: AppTextStyles.t11.copyWith(color: Get.theme.colorScheme.onSurfaceVariant),
+                        ),
+                      );
+                    }),
+                  ),
                 ],
               ),
             ),
@@ -364,17 +386,21 @@ class DanmakuItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // SC 总开关（主设置 → 播放体验）关闭时，醒目留言不再渲染成卡片，
-    // 而是继续往下走普通弹幕分支——消息本身仍然完整出现在弹幕列表里。
-    if (danmaku.type == LiveMessageType.superChat &&
-        danmaku.data is LiveSuperChatMessage &&
-        SettingsService.to.danmaku.showSuperChat.v) {
-      return SuperChatCard(sc: danmaku.data as LiveSuperChatMessage);
+    if (danmaku.type == LiveMessageType.superChat && danmaku.data is LiveSuperChatMessage) {
+      // Obx 回调内同步读取开关，保证切换时重建；卡片内部自己订阅主题色设置
+      return Obx(() {
+        if (!SettingsService.to.danmaku.showSuperChat.v) return _buildChatItem(context);
+        return SuperChatCard(sc: danmaku.data as LiveSuperChatMessage);
+      });
     }
     if (danmaku.type == LiveMessageType.gift && danmaku.data is Map) {
+      // 礼物卡片内部自带 Obx 订阅平台主题色设置
       return GiftCard(message: danmaku, onTap: () => onGiftCardTap(context, danmaku));
     }
+    return Obx(() => _buildChatItem(context));
+  }
 
+  Widget _buildChatItem(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
@@ -388,15 +414,21 @@ class DanmakuItem extends StatelessWidget {
     final cardBgColor = isDark ? theme.cardColor.withValues(alpha: 0.65) : Colors.white.withValues(alpha: 0.72);
 
     final textColor = isDark ? Colors.white70 : Colors.black87;
+    final dmSettings = SettingsService.to.danmaku;
+    final marked = dmSettings.enableMarkedUserHighlight.v && dmSettings.isMarkedUser(danmaku.userName);
+    final highlightColor = const Color(0xFFFFD166);
 
     return RepaintBoundary(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: cardBgColor, // 动态背景色
+            color: marked ? highlightColor.withValues(alpha: isDark ? 0.14 : 0.16) : cardBgColor, // 动态背景色
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: vibrantColor.withValues(alpha: 0.08), width: 0.5),
+            border: Border.all(
+              color: marked ? highlightColor.withValues(alpha: 0.65) : vibrantColor.withValues(alpha: 0.08),
+              width: marked ? 1.0 : 0.5,
+            ),
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -408,7 +440,7 @@ class DanmakuItem extends StatelessWidget {
                   width: 8,
                   height: 8,
                   margin: const EdgeInsets.only(top: 6, right: 10),
-                  decoration: BoxDecoration(color: vibrantColor, shape: BoxShape.circle),
+                  decoration: BoxDecoration(color: marked ? highlightColor : vibrantColor, shape: BoxShape.circle),
                 ),
 
                 Expanded(
@@ -420,9 +452,21 @@ class DanmakuItem extends StatelessWidget {
                     child: Text.rich(
                       TextSpan(
                         children: [
+                          if (marked) ...[
+                            const WidgetSpan(
+                              alignment: PlaceholderAlignment.middle,
+                              child: Padding(
+                                padding: EdgeInsets.only(right: 4),
+                                child: Icon(Icons.star_rounded, size: 14, color: Color(0xFFFFD166)),
+                              ),
+                            ),
+                          ],
                           TextSpan(
                             text: "${danmaku.userName}: ",
-                            style: AppTextStyles.t14.copyWith(fontWeight: FontWeight.w700, color: textColor),
+                            style: AppTextStyles.t14.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: marked ? highlightColor : textColor,
+                            ),
                           ),
                           TextSpan(
                             children: parseEmojis(danmaku.message, AppTextStyles.t14.fontSize!, textColor),
@@ -472,10 +516,26 @@ class SuperChatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bottomColor = _color(sc.backgroundBottomColor, const Color(0xFF2A60B2));
-    final bgColor = _color(sc.backgroundColor, const Color(0xFFEDF5FF));
-    final fontColor = _color(sc.messageFontColor, Colors.white);
-    final nameColor = _color(sc.nameColor, Colors.white);
+    // 订阅「醒目留言使用平台主题色」：Obx 回调内同步读取 Rx 才能收集依赖
+    return Obx(() {
+      SettingsService.to.danmaku.superChatPlatformTheme.v;
+      return _buildCard(context);
+    });
+  }
+
+  Widget _buildCard(BuildContext context) {
+    final platform = sc.platform.isNotEmpty
+        ? sc.platform
+        : (Get.isRegistered<LivePlayController>() ? Get.find<LivePlayController>().site : '');
+    final usePlatformTheme = SettingsService.to.danmaku.superChatPlatformTheme.v && platform.isNotEmpty;
+    final themeGradient = usePlatformTheme ? PlatformAccent.gradientOf(platform) : null;
+    final themeAccent = usePlatformTheme ? PlatformAccent.of(platform) : null;
+    final bottomColor = themeAccent ?? _color(sc.backgroundBottomColor, const Color(0xFF2A60B2));
+    final bgColor = themeGradient != null
+        ? Color.lerp(Colors.white, themeGradient.first, 0.14)!
+        : _color(sc.backgroundColor, const Color(0xFFEDF5FF));
+    final fontColor = usePlatformTheme ? Colors.white : _color(sc.messageFontColor, Colors.white);
+    final nameColor = usePlatformTheme ? Colors.white : _color(sc.nameColor, Colors.white);
 
     Widget placeholder() => Container(
       width: 40,
@@ -559,7 +619,15 @@ class SuperChatCard extends StatelessWidget {
             ),
           ),
           Container(
-            color: bottomColor,
+            decoration: themeGradient != null
+                ? BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: themeGradient,
+                    ),
+                  )
+                : BoxDecoration(color: bottomColor),
             padding: const EdgeInsets.all(10),
             child: Text.rich(
               TextSpan(children: parseEmojis(sc.message, 14, fontColor)),
@@ -689,7 +757,12 @@ class GiftCard extends StatelessWidget {
 
   bool get _isLocal => _data['local'] == true;
 
-  String get _platform => _data['platform']?.toString() ?? '';
+  String get _platform {
+    final value = _data['platform']?.toString() ?? '';
+    if (value.isNotEmpty) return value;
+    if (Get.isRegistered<LivePlayController>()) return Get.find<LivePlayController>().site;
+    return '';
+  }
 
   /// 兜底强调色：本地礼物用消息自带颜色，网络礼物按平台色
   Color get _fallbackAccent => _GiftPalette.fallbackFor(_platform, _isLocal, message);
@@ -710,54 +783,37 @@ class GiftCard extends StatelessWidget {
   }
 
   String get _emoji {
-    // 优先使用本地礼物的emoji字段
+    // 优先使用本地礼物的emoji字段，或平台解析时写入的兜底 emoji（如斗鱼背包道具）
     final localEmoji = _data['emoji'];
     if (localEmoji is String && localEmoji.isNotEmpty) return localEmoji;
 
-    // 根据礼物名称返回对应emoji
-    final giftName = _giftName;
-
-    // 通用礼物名称匹配（斗鱼 + 虎牙 + 抖音 + B站）
-    if (giftName.contains('火箭')) return '🚀';
-    if (giftName.contains('飞机')) return '✈️';
-    if (giftName.contains('游艇') || giftName.contains('游轮')) return '🛥️';
-    if (giftName.contains('城堡')) return '🏰';
-    if (giftName.contains('摩天轮')) return '🎡';
-    if (giftName.contains('钻戒') || giftName.contains('戒指')) return '💍';
-    if (giftName.contains('花园') || giftName.contains('玫瑰')) return '🌹';
-    if (giftName.contains('情书') || giftName.contains('告白')) return '💌';
-    if (giftName.contains('守护')) return '🛡️';
-    if (giftName.contains('天使')) return '👼';
-    if (giftName.contains('恶魔')) return '😈';
-    if (giftName.contains('骑士') || giftName.contains('战士')) return '⚔️';
-    if (giftName.contains('剑') || giftName.contains('刀')) return '🗡️';
-    if (giftName.contains('锤') || giftName.contains('斧')) return '🔨';
-    if (giftName.contains('枪') || giftName.contains('炮')) return '🔫';
-    if (giftName.contains('炸弹') || giftName.contains('手雷')) return '💣';
-    if (giftName.contains('超火') || giftName.contains('火焰')) return '🔥';
-    if (giftName.contains('荧光棒') || giftName.contains('棒')) return '🔦';
-    if (giftName.contains('办卡') || giftName.contains('卡')) return '💳';
-    if (giftName.contains('弱鸡') || giftName.contains('鸡')) return '🐔';
-    if (giftName.contains('电影票') || giftName.contains('电影')) return '🎬';
-    if (giftName.contains('魔法书') || giftName.contains('书')) return '📖';
-    if (giftName.contains('老虎') || giftName.contains('虎牙')) return '🐯';
-    if (giftName.contains('鱼')) return '🐟';
-    if (giftName.contains('花') || giftName.contains('草')) return '🌸';
-    if (giftName.contains('星') || giftName.contains('星星')) return '⭐';
-    if (giftName.contains('月') || giftName.contains('月亮')) return '🌙';
-    if (giftName.contains('太阳') || giftName.contains('日')) return '☀️';
-    if (giftName.contains('彩虹')) return '🌈';
-    if (giftName.contains('皇冠')) return '👑';
-    if (giftName.contains('钻石')) return '💎';
-    if (giftName.contains('蛋糕') || giftName.contains('甜')) return '🍰';
-    if (giftName.contains('音乐') || giftName.contains('音符')) return '🎵';
-    if (giftName.contains('爱') || giftName.contains('心') || giftName.contains('❤')) return '❤️';
-
-    return '🎁';
+    // 根据礼物名称返回对应emoji（斗鱼 + 虎牙 + 抖音 + B站通用规则）
+    // 注意用原始 giftName：空名称不要拿展示用的本地化兜底文案去匹配
+    final rawName = _data['giftName'];
+    return giftEmojiForName(rawName is String ? rawName : '');
   }
 
   @override
   Widget build(BuildContext context) {
+    // 订阅「礼物卡片使用平台主题色」：Obx 回调内同步读取 Rx 才能收集依赖
+    return Obx(() {
+      SettingsService.to.danmaku.giftCardPlatformTheme.v;
+      return _buildCard(context);
+    });
+  }
+
+  Widget _buildCard(BuildContext context) {
+    final usePlatformTheme = SettingsService.to.danmaku.giftCardPlatformTheme.v;
+    if (usePlatformTheme) {
+      // 平台主题色：按平台区分卡片强调色（B站蓝 / 斗鱼橙 / 虎牙金 / 抖音玫红 / 快手橘红），
+      // 本地礼物沿用消息自带颜色
+      final accentColor = _isLocal
+          ? Color.fromARGB(255, message.color.r, message.color.g, message.color.b)
+          : PlatformAccent.of(_platform);
+      final gradient = _isLocal ? null : PlatformAccent.gradientOf(_platform);
+      final card = _buildWithAccent(context, accentColor, gradient: gradient);
+      return opacity >= 1.0 ? card : Opacity(opacity: opacity, child: card);
+    }
     return FutureBuilder<Color>(
       future: _accentFuture,
       builder: (context, snapshot) {
@@ -769,7 +825,7 @@ class GiftCard extends StatelessWidget {
     );
   }
 
-  Widget _buildWithAccent(BuildContext context, Color accentColor) {
+  Widget _buildWithAccent(BuildContext context, Color accentColor, {List<Color>? gradient}) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
@@ -781,14 +837,16 @@ class GiftCard extends StatelessWidget {
     final List<Shadow> textShadows;
     final double iconBgAlpha;
     if (glassEffect) {
+      final startColor = gradient != null && gradient.isNotEmpty ? gradient.first : accentColor;
+      final endColor = gradient != null && gradient.length > 1 ? gradient.last : accentColor;
       cardDecoration = BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
             // 无实时模糊后加深底色补偿可读性（原 0.52/0.64 为配合模糊的值）
-            Color.alphaBlend(accentColor.withValues(alpha: 0.30), Colors.black.withValues(alpha: 0.68)),
-            Color.alphaBlend(accentColor.withValues(alpha: 0.15), Colors.black.withValues(alpha: 0.78)),
+            Color.alphaBlend(startColor.withValues(alpha: 0.30), Colors.black.withValues(alpha: 0.68)),
+            Color.alphaBlend(endColor.withValues(alpha: 0.15), Colors.black.withValues(alpha: 0.78)),
           ],
         ),
         borderRadius: BorderRadius.circular(14),

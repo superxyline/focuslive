@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 
@@ -166,13 +167,23 @@ class DanmakuManager {
 
     final originalColor = Color.fromARGB(255, msg.color.r, msg.color.g, msg.color.b);
     final settings = settingsService.danmaku;
-    if (settings.enableDanmakuDisplay.v && !videoController.hideDanmaku.value) {
+    final style = settings.danmakuDisplayStyle.v;
+    if (style != 'list' && settings.enableDanmakuDisplay.v && !videoController.hideDanmaku.value) {
+      final type = switch (style) {
+        'top' => BarrageType.topFixed,
+        'bottom' => BarrageType.bottomFixed,
+        _ => BarrageType.scroll,
+      };
+      final highlighted =
+          settings.enableMarkedUserHighlight.v && settings.isMarkedUser(msg.userName) && !msg.isLocal;
       controller.send(
         BarrageItem(
           content: msg.message,
+          type: type,
           userId: msg.userId,
           userName: msg.userName,
           isOwn: msg.isLocal,
+          highlighted: highlighted,
           textColor: originalColor,
           // A single px/s value keeps portrait, landscape and desktop motion
           // consistent. Lane collision avoidance is handled by the engine.
@@ -275,7 +286,8 @@ class VideoController with ChangeNotifier {
   final danmakuFontFamilyName = ''.obs;
 
   // 控制器
-  late final VolumeController _volumeController;
+  VolumeController? _volumeController;
+  bool _restoringVolume = false;
   late final BarrageController danmakuController;
   late final BarrageController pipDanmakuController;
   late final DanmakuManager _danmakuManager;
@@ -408,15 +420,30 @@ class VideoController with ChangeNotifier {
   Future<void> _initVolumeController() async {
     if (!PlatformHelper.supportsVolumeController) return;
 
-    _volumeController = VolumeController.instance;
-    _volumeController.showSystemUI = false;
-    registerVolumeListener();
+    final volumeController = VolumeController.instance;
+    _volumeController = volumeController;
+    volumeController.showSystemUI = false;
 
-    final currentVolume = await _volumeController.getVolume();
-    if (currentVolume > 0.001) {
-      final targetVolume = room.getSavedVolume();
-      await _volumeController.setVolume(targetVolume);
+    final targetVolume = room.getSavedVolume();
+    currentVolume.value = targetVolume;
+    // 恢复房间音量期间屏蔽系统音量回调：此前先注册监听（fetchInitialVolume
+    // 会立刻回传「上一个房间/系统的当前音量」），异步回调会把旧音量写进
+    // 新房间的记忆，导致按直播间记忆音量失效。这里先恢复再注册监听。
+    _restoringVolume = true;
+    try {
+      final systemTarget = targetVolume.clamp(0.0, 1.0).toDouble();
+      final currentSystem = await volumeController.getVolume();
+      if (_isDisposed) return;
+      if ((currentSystem - systemTarget).abs() > 0.005) {
+        await volumeController.setVolume(systemTarget);
+      }
+    } catch (e) {
+      debugPrint('[Volume] restore room volume failed: $e');
+    } finally {
+      _restoringVolume = false;
     }
+    if (_isDisposed) return;
+    registerVolumeListener();
   }
 
   Future<void> _playVideo() async {
@@ -540,6 +567,45 @@ class VideoController with ChangeNotifier {
     };
 
     ToastUtil.show(errorMessage);
+    _livePlayController.scheduleAutoNext('playback_error', allowOffline: true);
+  }
+
+  /// 播放页截图：抓取当前视频帧保存为 PNG（应用专属图片目录），返回保存路径。
+  Future<String?> takeScreenshot() async {
+    if (!SettingsService.to.player.enableScreenshot.v) return null;
+    final bytes = await _playerManager.captureFrame();
+    if (bytes == null || bytes.isEmpty) {
+      ToastUtil.show(i18n('screenshot_failed'));
+      return null;
+    }
+    try {
+      final now = DateTime.now();
+      String two(int v) => v.toString().padLeft(2, '0');
+      final stamp = '${now.year}${two(now.month)}${two(now.day)}_${two(now.hour)}${two(now.minute)}${two(now.second)}';
+      final fileName = 'focuslive_${room.platform ?? 'room'}_${room.roomId ?? ''}_$stamp.png';
+      // Android 优先写入系统相册（Pictures/FocusLive），小米相册等可直接看到
+      final gallery = await ScreenshotSaveService.saveToGallery(bytes, fileName);
+      if (gallery != null) {
+        ToastUtil.show(i18n('screenshot_saved_gallery'));
+        return gallery;
+      }
+      Directory base;
+      if (PlatformUtils.isAndroid) {
+        base = await getExternalStorageDirectory() ?? await getApplicationDocumentsDirectory();
+      } else {
+        base = await getApplicationDocumentsDirectory();
+      }
+      final dir = Directory('${base.path}/screenshots');
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final file = File('${dir.path}/$fileName');
+      await file.writeAsBytes(bytes, flush: true);
+      ToastUtil.show(i18n('screenshot_saved', args: {'path': file.path}));
+      return file.path;
+    } catch (e) {
+      debugPrint('[Screenshot] save failed: $e');
+      ToastUtil.show(i18n('screenshot_failed'));
+      return null;
+    }
   }
 
   // 电池管理
@@ -568,11 +634,19 @@ class VideoController with ChangeNotifier {
 
   // 音量管理
   void registerVolumeListener() {
-    final volumeSub = _volumeController.addListener((volume) async {
-      // 音量键等系统音量变化：临时静音自动解除（用户主动调音量即视为取消静音）
+    final volumeController = _volumeController;
+    if (volumeController == null) return;
+    final volumeSub = volumeController.addListener((volume) async {
+      if (_isDisposed || _restoringVolume) return;
+      // App 自己设置系统音量产生的回调：currentVolume 已同步为目标值，忽略
+      final expectedSystem = currentVolume.value.clamp(0.0, 1.0);
+      if ((volume - expectedSystem).abs() < 0.01) return;
+      // 音量键/系统面板调整：临时静音解除，内核增益回到 1.0（响度由系统音量决定）
+      currentVolume.value = volume;
       await _unmuteIfTempMuted();
-      room.saveCurrentVolume(volume);
-    }, fetchInitialVolume: true);
+      await _playerManager.setVolume(1.0);
+      await room.saveCurrentVolume(volume);
+    }, fetchInitialVolume: false);
     _addSubscription(volumeSub);
   }
 
@@ -616,10 +690,7 @@ class VideoController with ChangeNotifier {
   }
 
   Future<double?> volume() async {
-    if (PlatformHelper.isDesktop) {
-      return room.getSavedVolume();
-    }
-    return await _volumeController.getVolume();
+    return currentVolume.value;
   }
 
   Future<void> setVolume(double value) async {
@@ -628,15 +699,16 @@ class VideoController with ChangeNotifier {
     // 上限跟随音量增强开关（默认 1.0，开启后 2.0）
     final maxVolume = SettingsService.to.player.maxVolume;
     final resolved = value.clamp(0.0, maxVolume).toDouble();
+    // 先同步 currentVolume：系统音量回调据此识别为 App 自身调整并忽略
+    currentVolume.value = resolved;
     if (PlatformHelper.isDesktop) {
       await _playerManager.setVolume(resolved);
     } else {
       // 移动端：系统媒体音量封顶 100%，超出部分叠加 mpv 内核增益（alimiter）；
       // 内核平时恒 1.0（响度基准交回系统音量），boost 时才真正 >1
-      await _volumeController.setVolume(resolved.clamp(0.0, 1.0));
+      await _volumeController?.setVolume(resolved.clamp(0.0, 1.0));
       await _playerManager.setVolume(resolved > 1.0 ? resolved : 1.0);
     }
-    currentVolume.value = resolved;
     await room.saveCurrentVolume(resolved);
   }
 
@@ -719,6 +791,7 @@ class VideoController with ChangeNotifier {
 
   // 弹幕管理
   void updateDanmaku() {
+    final dm = SettingsService.to.danmaku;
     danmakuController.updateConfig(
       BarrageConfig(
         emitInterval: 0.016,
@@ -727,12 +800,14 @@ class VideoController with ChangeNotifier {
         topAreaDistance: danmakuTopArea.value,
         bottomAreaDistance: danmakuBottomArea.value,
         baseSpeed: danmakuSpeed.value,
+        scrollReverse: dm.danmakuScrollReverse.v,
+        fixedDuration: Duration(seconds: dm.danmakuFixedDuration.v.clamp(2, 10)),
         opacity: danmakuOpacity.value,
         fontWeight: FontWeight(danmakuFontWeight.value),
         strokeWidth: danmakuFontBorder.value,
         showStroke: enableDanmakuStroke.value,
         noEmojiMode: noEmojiMode.value,
-        fps: SettingsService.to.danmaku.resolvedDanmakuFps(),
+        fps: dm.resolvedDanmakuFps(),
         maxPendingCount: 120,
         maxPendingAge: const Duration(seconds: 5),
         trackHeight: (danmakuFontSize.value * 1.55).clamp(24.0, 64.0).toDouble(),

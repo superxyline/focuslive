@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'player_pool.dart';
 import 'line_fallback_manager.dart';
@@ -375,8 +376,14 @@ class PlayerManager {
 
       // Desktop player adapters do not all restore the per-room volume in
       // setDataSource. Apply it centrally so every engine starts consistently.
-      if (PlatformUtils.isDesktop && room != null) {
-        await player.setVolume(room.getSavedVolume().clamp(0.0, SettingsService.to.player.maxVolume));
+      // 移动端系统媒体音量由系统恢复，内核层只在音量增强（>100%）时叠加增益。
+      if (room != null) {
+        final savedVolume = room.getSavedVolume().clamp(0.0, SettingsService.to.player.maxVolume);
+        if (PlatformUtils.isDesktop) {
+          await player.setVolume(savedVolume);
+        } else {
+          await player.setVolume(savedVolume > 1.0 ? savedVolume : 1.0);
+        }
       }
       if (!_isSessionValid(mySessionId)) return;
 
@@ -522,6 +529,18 @@ class PlayerManager {
 
   /// 当前播放器的画面组件（副音轨的"音画对齐预览"要在同一屏渲染主画面）
   Widget? get currentVideoWidget => _currentPlayer?.getVideoWidget();
+
+  /// 抓取当前播放画面为 PNG 字节（播放页截图用）；不支持时返回 null。
+  Future<Uint8List?> captureFrame() async {
+    final player = _currentPlayer;
+    if (player == null) return null;
+    try {
+      return await player.capturePng();
+    } catch (e) {
+      log('[Screenshot] captureFrame failed: $e');
+      return null;
+    }
+  }
 
   Future<void> setVolume(double volume) async {
     // 上限跟随音量增强开关（默认 1.0，开启后 2.0；>1.0 的增益由 mpv

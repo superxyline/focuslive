@@ -20,6 +20,7 @@ import 'package:pure_live/modules/live_play/widgets/video_player/volume_control.
 import 'package:pure_live/modules/live_play/widgets/video_player/video_controller.dart';
 import 'package:pure_live/modules/live_play/widgets/danmaku_composer.dart';
 import 'package:pure_live/modules/live_play/widgets/danmaku_list_view.dart';
+import 'package:pure_live/modules/live_play/widgets/room_timer_dialog.dart';
 
 class VideoControllerPanel extends StatefulWidget {
   final VideoController controller;
@@ -651,7 +652,9 @@ class TopActionBar extends StatelessWidget {
                     const DatetimeInfo(),
                     BatteryInfo(controller: controller),
                   ],
+                  _TimerMenuButton(controller: controller),
                   TempMuteButton(controller: controller),
+                  if (SettingsService.to.app.showTimerCountdown.v) _TimerCountdownChip(controller: controller),
                   AudioOnlyButton(controller: controller),
                   if (PlatformUtils.isAndroid) CastButton(controller: controller),
                   // 全屏/非全屏都提供：全屏时点一下直接收进小窗
@@ -857,6 +860,9 @@ class DanmakuViewer extends StatelessWidget {
   Widget build(BuildContext context) {
     return Obx(() {
       final settings = SettingsService.to.danmaku;
+      if (settings.danmakuDisplayStyle.v == 'list') {
+        return _RecentDanmakuOverlay(controller: controller);
+      }
       return FlameBarrageWidget(
         controller: controller.danmakuController,
         // Video gestures own the full surface and forward only hits on actual
@@ -868,6 +874,8 @@ class DanmakuViewer extends StatelessWidget {
           area: controller.danmakuArea.value,
           bottomAreaDistance: controller.danmakuBottomArea.value,
           baseSpeed: controller.danmakuSpeed.value,
+          scrollReverse: settings.danmakuScrollReverse.v,
+          fixedDuration: Duration(seconds: settings.danmakuFixedDuration.v.clamp(2, 10)),
           opacity: controller.danmakuOpacity.value,
           fontWeight: FontWeight(controller.danmakuFontWeight.value),
           strokeWidth: controller.danmakuFontBorder.value,
@@ -883,6 +891,87 @@ class DanmakuViewer extends StatelessWidget {
           barragePoolMaxSize: 1000,
         ),
         emojiAtlas: EmojiAtlas.instance,
+      );
+    });
+  }
+}
+
+/// 弹幕样式「全屏最近列表」：在画面左上角以列表形式显示最近 N 条聊天弹幕。
+class _RecentDanmakuOverlay extends StatelessWidget {
+  const _RecentDanmakuOverlay({required this.controller});
+
+  final VideoController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final live = controller.livePlayController;
+    return Obx(() {
+      final dm = SettingsService.to.danmaku;
+      final lines = dm.danmakuRecentListLines.v.clamp(3, 20);
+      final chats = live.danmakuMessages
+          .where((m) => m.type == LiveMessageType.chat && m.message.trim().isNotEmpty)
+          .toList();
+      final recent = chats.length > lines ? chats.sublist(chats.length - lines) : chats;
+      final fontSize = controller.danmakuFontSize.value;
+      final opacity = controller.danmakuOpacity.value.clamp(0.1, 1.0);
+      return IgnorePointer(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final maxWidth = constraints.maxWidth.isFinite ? constraints.maxWidth * 0.62 : 360.0;
+            return Align(
+              alignment: Alignment.topLeft,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: 12,
+                  top: controller.danmakuTopArea.value + 8,
+                ),
+                child: Opacity(
+                  opacity: opacity,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxWidth),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final m in recent)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: '${m.userName}: ',
+                                    style: TextStyle(
+                                      fontSize: fontSize * 0.9,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white70,
+                                      shadows: const [Shadow(color: Colors.black87, blurRadius: 3)],
+                                    ),
+                                  ),
+                                  ...(controller.noEmojiMode.value
+                                      ? [
+                                          TextSpan(
+                                            text: m.message,
+                                            style: TextStyle(fontSize: fontSize, color: Colors.white),
+                                          ),
+                                        ]
+                                      : parseEmojis(
+                                          m.message,
+                                          fontSize,
+                                          Color.fromARGB(255, m.color.r, m.color.g, m.color.b),
+                                        )),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
       );
     });
   }
@@ -1594,6 +1683,7 @@ class BottomActionBar extends StatelessWidget {
                           children: [
                             PlayPauseButton(controller: controller),
                             RefreshButton(controller: controller),
+                            if (SettingsService.to.player.enableScreenshot.v) ScreenshotButton(controller: controller),
                             // 关注按钮不放在这里：直播间顶部标题栏（直播名旁）
                             // 已有一个关注爱心，避免重复。
                             if (SettingsService.to.danmaku.enableDanmakuDisplay.v) ...[
@@ -1681,6 +1771,98 @@ class PlayPauseButton extends StatelessWidget {
             child: Icon(isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 28),
           );
         },
+      ),
+    );
+  }
+}
+
+/// 全屏顶栏定时关闭入口：打开当前直播间播放定时器弹窗。
+class _TimerMenuButton extends StatelessWidget {
+  const _TimerMenuButton({required this.controller});
+
+  final VideoController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      icon: const Icon(Icons.timer_outlined),
+      tooltip: i18n('room_playback_timer'),
+      color: Colors.white,
+      onPressed: () {
+        controller.enableController();
+        showRoomTimerDialog(context, controller.livePlayController);
+      },
+    );
+  }
+}
+
+/// 定时关闭倒计时角标：仅在计时中显示（如 29:59）；点击可直接关闭定时关闭。
+class _TimerCountdownChip extends StatelessWidget {
+  const _TimerCountdownChip({required this.controller});
+
+  final VideoController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final remaining = controller.livePlayController.timerController.remainingSeconds.value;
+      if (remaining <= 0) return const SizedBox.shrink();
+      final hours = remaining ~/ 3600;
+      final minutes = (remaining % 3600) ~/ 60;
+      final seconds = remaining % 60;
+      String two(int v) => v.toString().padLeft(2, '0');
+      final text = hours > 0 ? '$hours:${two(minutes)}:${two(seconds)}' : '${two(minutes)}:${two(seconds)}';
+      return Tooltip(
+        message: i18n('room_playback_timer_tap_to_stop'),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            controller.enableController();
+            stopRoomPlaybackTimer(controller.livePlayController);
+          },
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.black38,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.timer_outlined, color: Color(0xFFFFD166), size: 14),
+                const SizedBox(width: 3),
+                Text(
+                  text,
+                  style: const TextStyle(color: Color(0xFFFFD166), fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(width: 2),
+                const Icon(Icons.close_rounded, color: Color(0xFFFFD166), size: 12),
+              ],
+            ),
+          ),
+        ),
+      );
+    });
+  }
+}
+
+class ScreenshotButton extends StatelessWidget {
+  const ScreenshotButton({super.key, required this.controller});
+
+  final VideoController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        controller.enableController();
+        controller.takeScreenshot();
+      },
+      child: Container(
+        alignment: Alignment.center,
+        padding: const EdgeInsets.only(right: 6, left: 6),
+        child: const Icon(Icons.photo_camera_outlined, color: Colors.white, size: 21),
       ),
     );
   }

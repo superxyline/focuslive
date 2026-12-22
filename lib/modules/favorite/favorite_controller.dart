@@ -131,6 +131,7 @@ class FavoriteController extends LocalReactivePageController<LiveRoom> with GetT
     ever(tagController.roomTagsMap, (_) => applyLocalFilter());
     _audienceWorkers.add(ever(SettingsService.to.app.preferRealOnlineCounts, (_) => applyLocalFilter()));
     _audienceWorkers.add(ever(SettingsService.to.app.realOnlinePlatforms, (_) => applyLocalFilter()));
+    _audienceWorkers.add(ever(SettingsService.to.app.hideEmptyFavoriteSites, (_) => applyLocalFilter()));
     // 观看历史：存储变化（记录/裁剪/清空）即同步到页签数据源
     _audienceWorkers.add(ever(SettingsService.to.fav.watchHistory, (_) => syncHistory()));
     syncHistory();
@@ -260,10 +261,37 @@ class FavoriteController extends LocalReactivePageController<LiveRoom> with GetT
     return tagController.getTagsForRoom(room).contains(tagId);
   }
 
+  /// 当前页签下可见的站点列表（含「全部」）；开启「隐藏空平台」后只保留
+  /// 当前状态下有直播间的平台。页签渲染与数据过滤必须共用同一份列表，
+  /// 否则隐藏后下标会错位。
+  List<Site> getVisibleSites() {
+    final sites = Sites().availableSites(containsAll: true);
+    if (!SettingsService.to.app.hideEmptyFavoriteSites.v || tabOnlineIndex.value == 3) return sites;
+    final List<LiveRoom> source;
+    switch (tabOnlineIndex.value) {
+      case 0:
+        source = onlineRooms;
+        break;
+      case 1:
+        source = offlineRooms;
+        break;
+      case 2:
+        source = allRooms;
+        break;
+      default:
+        source = onlineRooms;
+    }
+    final activeIds = source.map((r) => (r.platform ?? '').toLowerCase()).toSet();
+    final filtered = sites
+        .where((s) => s.id == Sites.allSite || activeIds.contains(s.id.toLowerCase()))
+        .toList();
+    return filtered.isEmpty ? sites : filtered;
+  }
+
   List<LiveRoom> getFilteredRoomsIgnoringLiveStatus() {
     final List<LiveRoom> source = List<LiveRoom>.from(SettingsService.to.fav.favoriteRooms.v);
 
-    final currentAvailableSites = Sites().availableSites(containsAll: true);
+    final currentAvailableSites = getVisibleSites();
     if (tabSiteIndex.value < 0 || tabSiteIndex.value >= currentAvailableSites.length) {
       return [];
     }
@@ -306,7 +334,7 @@ class FavoriteController extends LocalReactivePageController<LiveRoom> with GetT
         source = onlineRooms;
     }
 
-    final currentAvailableSites = Sites().availableSites(containsAll: true);
+    final currentAvailableSites = getVisibleSites();
     if (tabSiteIndex.value < 0 || tabSiteIndex.value >= currentAvailableSites.length) {
       return [];
     }
@@ -349,7 +377,7 @@ class FavoriteController extends LocalReactivePageController<LiveRoom> with GetT
 
     allRooms.addAll(roomsBase);
 
-    final currentAvailableSites = Sites().availableSites(containsAll: true);
+    final currentAvailableSites = getVisibleSites();
     visibleTags.clear();
 
     if (tabSiteIndex.value >= 0 && tabSiteIndex.value < currentAvailableSites.length) {

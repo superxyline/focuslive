@@ -18,7 +18,14 @@ class FavoritePage extends GetView<FavoriteController> {
         return Obx(() {
           bool showAction = Get.width <= 680;
           final menuCount = SettingsService.to.app.savedMenuIds.v.length;
-          final availableSitesList = Sites().availableSites(containsAll: true);
+          final availableSitesList = controller.getVisibleSites();
+          if (controller.tabSiteIndex.value >= availableSitesList.length) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (controller.tabSiteIndex.value >= availableSitesList.length) {
+                controller.tabSiteIndex.value = 0;
+              }
+            });
+          }
 
           if (controller.selectionMode.value) {
             return Scaffold(
@@ -37,6 +44,8 @@ class FavoritePage extends GetView<FavoriteController> {
                 ],
               ),
               body: DefaultTabController(
+                key: ValueKey('fav-tabs-${availableSitesList.length}'),
+                initialIndex: controller.tabSiteIndex.value.clamp(0, availableSitesList.length - 1),
                 length: availableSitesList.length,
                 child: Stack(
                   children: [
@@ -88,6 +97,8 @@ class FavoritePage extends GetView<FavoriteController> {
             body: controller.tabOnlineIndex.value == 3
                 ? const _HistoryTabView()
                 : DefaultTabController(
+                    key: ValueKey('fav-tabs-${availableSitesList.length}'),
+                    initialIndex: controller.tabSiteIndex.value.clamp(0, availableSitesList.length - 1),
                     length: availableSitesList.length,
                     child: _FavoriteSiteTabs(controller: controller, availableSitesList: availableSitesList),
                   ),

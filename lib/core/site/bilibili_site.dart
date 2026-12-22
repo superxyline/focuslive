@@ -1143,6 +1143,7 @@ class BiliBiliSite implements LiveSite {
         price: item["price"],
         startTime: DateTime.fromMillisecondsSinceEpoch(item["start_time"] * 1000),
         userName: item["user_info"]["uname"].toString(),
+        platform: Sites.bilibiliSite,
       );
       ls.add(message);
     }

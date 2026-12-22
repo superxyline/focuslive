@@ -23,6 +23,15 @@ class PlayerSettingsController extends GetxController {
   final RxBool audioOnly = hiveBool('audioOnly', false);
   final RxBool useHardStopOnExit = hiveBool('useHardStopOnExit', false);
 
+  /// 关播 / 取流失败 / 播放失败时自动切换到下一个已关注直播间
+  final RxBool enableAutoNextRoom = hiveBool('enableAutoNextRoom', false);
+
+  /// 按直播间记忆音量（含音量增强增益）；关闭后统一使用默认音量
+  final RxBool rememberRoomVolume = hiveBool('rememberRoomVolume', true);
+
+  /// 播放页截图按钮开关
+  final RxBool enableScreenshot = hiveBool('enableScreenshot', true);
+
   // ======================
   // 画质增强（仅 media_kit/mpv 内核生效）
   // ======================
@@ -123,6 +132,10 @@ class PlayerSettingsController extends GetxController {
       'superResolution': superResolution.v,
       'liveBufferSizeMB': liveBufferSizeMB.v,
       'enableVolumeNormalization': enableVolumeNormalization.v,
+      'enableVolumeBoost': enableVolumeBoost.v,
+      'enableAutoNextRoom': enableAutoNextRoom.v,
+      'rememberRoomVolume': rememberRoomVolume.v,
+      'enableScreenshot': enableScreenshot.v,
       'preferHEVC': preferHEVC.v,
       'enableCdnSpeedTest': enableCdnSpeedTest.v,
       'portraitFullscreenPolicy': portraitFullscreenPolicy.v,
@@ -151,6 +164,10 @@ class PlayerSettingsController extends GetxController {
     liveBufferSizeMB.v =
         (((json['liveBufferSizeMB'] as num?)?.toInt() ?? 64).clamp(8, maxLiveBufferSizeMB)).toInt();
     enableVolumeNormalization.v = json['enableVolumeNormalization'] ?? false;
+    enableVolumeBoost.v = json['enableVolumeBoost'] ?? false;
+    enableAutoNextRoom.v = json['enableAutoNextRoom'] ?? false;
+    rememberRoomVolume.v = json['rememberRoomVolume'] ?? true;
+    enableScreenshot.v = json['enableScreenshot'] ?? true;
     preferHEVC.v = json['preferHEVC'] ?? false;
     enableCdnSpeedTest.v = json['enableCdnSpeedTest'] ?? false;
     portraitFullscreenPolicy.v = json['portraitFullscreenPolicy'] ?? 'landscape';
@@ -179,6 +196,10 @@ class PlayerSettingsController extends GetxController {
       'superResolution': player['superResolution'] ?? 'off',
       'liveBufferSizeMB': (((player['liveBufferSizeMB'] as num?)?.toInt() ?? 64).clamp(8, maxLiveBufferSizeMB)).toInt(),
       'enableVolumeNormalization': player['enableVolumeNormalization'] ?? false,
+      'enableVolumeBoost': player['enableVolumeBoost'] ?? false,
+      'enableAutoNextRoom': player['enableAutoNextRoom'] ?? false,
+      'rememberRoomVolume': player['rememberRoomVolume'] ?? true,
+      'enableScreenshot': player['enableScreenshot'] ?? true,
       'preferHEVC': player['preferHEVC'] ?? false,
       'enableCdnSpeedTest': player['enableCdnSpeedTest'] ?? false,
       'portraitFullscreenPolicy': player['portraitFullscreenPolicy'] ?? 'landscape',

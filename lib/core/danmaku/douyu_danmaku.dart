@@ -9,6 +9,8 @@ import 'package:pure_live/core/common/core_log.dart';
 import 'package:pure_live/common/models/live_message.dart';
 import 'package:pure_live/core/common/web_socket_util.dart';
 import 'package:pure_live/core/interface/live_danmaku.dart';
+import 'package:pure_live/core/danmaku/douyu_gift_catalog.dart';
+import 'package:pure_live/common/utils/gift_emoji.dart';
 import 'package:meta/meta.dart';
 
 class DouyuDanmaku implements LiveDanmaku {
@@ -54,6 +56,8 @@ class DouyuDanmaku implements LiveDanmaku {
     webScoketUtils = null;
     if (generation != _generation) return;
     _roomId = args.toString();
+    // 进房后台拉取礼物目录（房间礼物列表 + 平台道具表），不阻塞弹幕连接
+    unawaited(DouyuGiftCatalog.instance.ensureLoaded(_roomId));
     markDisconnected();
     webScoketUtils = WebScoketUtils(
       url: serverUrl,
@@ -153,15 +157,39 @@ class DouyuDanmaku implements LiveDanmaku {
           final packetRoomId = jsonData['rid']?.toString() ?? '';
           if (packetRoomId.isNotEmpty && _roomId.isNotEmpty && packetRoomId != _roomId) continue;
           final giftId = jsonData['gfid']?.toString() ?? '';
+          final propId = jsonData['pid']?.toString() ?? '';
+          // gfid 为 0 表示背包道具：礼物编号在 pid 里
+          final isBackpack = giftId.isEmpty || giftId == '0';
+          final lookupId = isBackpack ? propId : giftId;
           final giftCount = int.tryParse(jsonData['gs']?.toString() ?? '') ?? 1;
-          // 斗鱼礼物名称字段：优先 gfn，回退 gn
-          final giftName = (jsonData['gfn']?.toString() ?? jsonData['gn']?.toString() ?? '').trim();
+          var catalogInfo = DouyuGiftCatalog.instance.get(lookupId);
+          // 斗鱼礼物名称字段：优先 gfn，回退 gn，再回退礼物目录名
+          var giftName = (jsonData['gfn']?.toString() ?? jsonData['gn']?.toString() ?? '').trim();
+          // 背包道具的 pid 与礼物目录的 gfid 编号空间不同：名称对不上时
+          // 视为没查到，避免误配成别的礼物图标，交给后面的 emoji 兜底
+          if (isBackpack &&
+              catalogInfo != null &&
+              giftName.isNotEmpty &&
+              !_sameGiftName(catalogInfo.name, giftName)) {
+            catalogInfo = null;
+          }
+          if (giftName.isEmpty) {
+            giftName = catalogInfo?.name ?? '';
+            if (giftName.isEmpty && isBackpack) {
+              giftName = DouyuGiftCatalog.knownBackpackName(propId) ?? '';
+            }
+          }
+          final hasIcon = (catalogInfo?.iconUrl ?? '').isNotEmpty;
+          // 拿不到图标（gfid=0 的背包道具最常见）时按名称给出 emoji 兜底
+          final fallbackEmoji = hasIcon ? '' : giftEmojiForName(giftName);
           final userName = jsonData['nn']?.toString() ?? '';
           final userLevel = jsonData['el']?.toString() ?? '';
           final rawTimestamp = int.tryParse(jsonData['cst']?.toString() ?? '');
           final sentAt = rawTimestamp == null
               ? null
               : DateTime.fromMillisecondsSinceEpoch(rawTimestamp > 100000000000 ? rawTimestamp : rawTimestamp * 1000);
+          final isFree = isBackpack || (catalogInfo?.free ?? false);
+          final unitPriceFen = isFree ? 0 : (catalogInfo?.priceFen ?? 0);
 
           final liveMsg = LiveMessage(
             type: LiveMessageType.gift,
@@ -171,11 +199,14 @@ class DouyuDanmaku implements LiveDanmaku {
             userLevel: userLevel,
             color: const LiveMessageColor(255, 200, 0), // 金色表示礼物
             data: {
-              'giftId': giftId,
+              'giftId': lookupId,
               'giftCount': giftCount,
               'giftName': giftName,
-              'giftIcon': '',
-              'price': 1, // 斗鱼礼物默认价格（协议中无直接价格字段）
+              'giftIcon': catalogInfo?.iconUrl ?? '',
+              'emoji': fallbackEmoji,
+              // 鱼翅价格单位是分；免费/背包礼物记 0（不计价值）
+              'price': unitPriceFen * giftCount,
+              'free': isFree,
               'platform': 'douyu',
             },
             sentAt: sentAt,
@@ -291,5 +322,13 @@ class DouyuDanmaku implements LiveDanmaku {
       default:
         return LiveMessageColor.white;
     }
+  }
+
+  /// 礼物目录名称与弹幕自带名称是否指同一个礼物（允许「粉丝荧光棒 / 荧光棒」这类包含关系）。
+  static bool _sameGiftName(String a, String b) {
+    final x = a.trim();
+    final y = b.trim();
+    if (x.isEmpty || y.isEmpty) return true;
+    return x == y || x.contains(y) || y.contains(x);
   }
 }

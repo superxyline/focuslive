@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:convert';
 
 import 'package:pure_live/common/index.dart';
 import 'package:html_unescape/html_unescape.dart';
+import 'package:pure_live/core/danmaku/douyu_gift_catalog.dart';
 import 'package:pure_live/model/live_category.dart';
 import 'package:pure_live/model/live_anchor_item.dart';
 import 'package:pure_live/core/site/douyu/douyu_utils.dart';
@@ -426,9 +428,23 @@ class DouyuSite implements LiveSite {
       );
       Map roomInfo;
       if (result is String) {
-        roomInfo = json.decode(result)["room"];
+        final decoded = json.decode(result);
+        roomInfo = decoded["room"];
+        final roomGift = decoded["room_gift"];
+        if (roomGift != null) {
+          DouyuGiftCatalog.instance.mergeAll(DouyuGiftCatalog.parseRoomGifts(roomGift));
+        }
       } else {
         roomInfo = result["room"];
+        final roomGift = result["room_gift"];
+        if (roomGift != null) {
+          DouyuGiftCatalog.instance.mergeAll(DouyuGiftCatalog.parseRoomGifts(roomGift));
+        }
+      }
+      // 进房时提前后台拉取完整礼物目录（房间礼物列表 + 平台道具表），
+      // 与取流并行，等礼物消息到达时图标通常已就绪；列表轻量刷新不触发。
+      if (!light) {
+        unawaited(DouyuGiftCatalog.instance.ensureLoaded(roomId));
       }
 
       // 列表刷新（light）：主播粉丝数不参与卡片渲染，跳过该请求，每房间只发一次

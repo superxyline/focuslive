@@ -2,8 +2,11 @@ package com.superxyline.purelive
 
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.media.MediaScannerConnection
+import android.provider.MediaStore
 import android.view.KeyEvent
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
@@ -13,10 +16,13 @@ import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.view.Display
+import java.io.File
+import java.io.IOException
 import com.ryanheise.audioservice.AudioServiceActivity
 import com.superxyline.purelive.widget.EsportsWidgetProvider
 import com.superxyline.purelive.widget.LiveRoomsWidgetProvider
@@ -33,6 +39,7 @@ class MainActivity : AudioServiceActivity() {
         private const val LOCAL_NETWORK_CHANNEL = "pure_live/local_network"
         private const val APP_WIDGET_CHANNEL = "pure_live/app_widget"
         private const val DEVICE_TYPE_CHANNEL = "pure_live/device_type"
+        private const val SCREENSHOT_CHANNEL = "pure_live/screenshot"
         private const val LOCAL_NETWORK_REQUEST_CODE = 0x4C4E
 
         /// 快捷方式/小组件共用的导航参数："platform|roomId" 或 "esports"
@@ -206,7 +213,91 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
         }
+        // 截图保存到系统相册（Pictures/FocusLive），让相册应用默认识别
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            SCREENSHOT_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "saveImage" -> {
+                    val bytes = call.argument<ByteArray>("bytes")
+                    val fileName = call.argument<String>("fileName")
+                        ?: "focuslive_${System.currentTimeMillis()}.png"
+                    if (bytes == null || bytes.isEmpty()) {
+                        result.error("invalid_args", "empty image bytes", null)
+                        return@setMethodCallHandler
+                    }
+                    // MediaStore / 磁盘写入放到后台线程，避免阻塞 UI
+                    Thread {
+                        try {
+                            val saved = saveImageToGallery(bytes, fileName)
+                            mainHandler.post { result.success(saved) }
+                        } catch (e: Exception) {
+                            mainHandler.post {
+                                val code = if (e is SecurityException) "permission_denied" else "save_failed"
+                                result.error(code, e.message ?: "save failed", null)
+                            }
+                        }
+                    }.start()
+                }
+                else -> result.notImplemented()
+            }
+        }
         applyPreferredDisplayMode(highRefreshRateEnabled)
+    }
+
+    /**
+     * 把 PNG 字节写入系统相册：
+     * - Android 10+：MediaStore.Images（Pictures/FocusLive），无需存储权限；
+     * - Android 9 及以下：公共 Pictures/FocusLive 目录 + MediaScanner 通知相册。
+     * 返回相册 URI（Q+）或文件绝对路径（旧系统）。
+     */
+    private fun saveImageToGallery(bytes: ByteArray, fileName: String): String {
+        val resolver = contentResolver
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/FocusLive")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val uri = resolver.insert(collection, values)
+                ?: throw IOException("MediaStore insert failed")
+            try {
+                resolver.openOutputStream(uri)?.use { out ->
+                    out.write(bytes)
+                    out.flush()
+                } ?: throw IOException("openOutputStream failed")
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } catch (e: Exception) {
+                try {
+                    resolver.delete(uri, null, null)
+                } catch (_: Exception) {
+                }
+                throw e
+            }
+            return uri.toString()
+        }
+
+        if (checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            throw SecurityException("permission_denied")
+        }
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "FocusLive")
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw IOException("cannot create pictures dir")
+        }
+        val file = File(dir, fileName)
+        file.outputStream().use { out ->
+            out.write(bytes)
+            out.flush()
+        }
+        MediaScannerConnection.scanFile(this, arrayOf(file.absolutePath), arrayOf("image/png"), null)
+        return file.absolutePath
     }
 
     /// TV 遥控菜单键：Android 层直接转发给 Dart（Flutter 对 KEYCODE_MENU 的

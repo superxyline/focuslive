@@ -105,6 +105,7 @@ class WebDanmaku extends LiveDanmaku {
                 'face': json['face'] ?? '',
                 'messageFontColor': json['giftColor'] ?? '',
                 'price': json['giftPrice'] ?? 0,
+                'platform': platform,
               },
               color: LiveMessageColor.white,
             ),

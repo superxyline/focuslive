@@ -641,6 +641,17 @@ class MediaKitAdapter implements UnifiedPlayer {
     } catch (_) {}
   }
 
+  @override
+  Future<Uint8List?> capturePng() async {
+    if (!_initialized || _disposed) return null;
+    try {
+      return await _player.screenshot(format: 'image/png');
+    } catch (e) {
+      debugPrint('[Screenshot] capture failed: $e');
+      return null;
+    }
+  }
+
   /// 抓取当前画面并归一化成 128×72 灰度（副音轨自动对齐用）。
   ///
   /// 返回 null 表示当前没有可用画面：未起播 / 纯音频会话 / 取帧失败。

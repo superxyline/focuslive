@@ -95,6 +95,34 @@ class DanmakuSettingsController extends GetxController {
   final RxInt pipDanmakuFps = hiveInt('pipDanmakuFps', defaultPipDanmakuFps);
   final RxBool pipDanmakuAutoFps = hiveBool('pipDanmakuAutoFps', true);
 
+  // ---- 弹幕样式扩展 ----
+  /// 弹幕显示样式：scroll=滚动弹幕 / top=顶部固定 / bottom=底部固定 / list=全屏最近列表
+  final RxString danmakuDisplayStyle = hiveString('danmakuDisplayStyle', 'scroll');
+  /// 滚动方向：false=从右向左（默认），true=从左向右
+  final RxBool danmakuScrollReverse = hiveBool('danmakuScrollReverse', false);
+  /// 顶部/底部固定弹幕停留秒数
+  final RxInt danmakuFixedDuration = hiveInt('danmakuFixedDuration', 4);
+  /// 全屏最近列表样式显示的行数
+  final RxInt danmakuRecentListLines = hiveInt('danmakuRecentListLines', 8);
+
+  // ---- 弹幕增强 ----
+  /// 只显示彩色弹幕（过滤白色/近白色普通弹幕）
+  final RxBool danmakuColoredOnly = hiveBool('danmakuColoredOnly', false);
+  /// 标记用户高亮（弹幕加金色描边/底色，列表高亮）
+  final RxBool enableMarkedUserHighlight = hiveBool('enableMarkedUserHighlight', true);
+  /// 标记用户名单（小写去空格存储）
+  final RxList<String> markedDanmakuUsers = hiveStringList('markedDanmakuUsers', []);
+  /// 弹幕列表/画面显示已屏蔽条数
+  final RxBool showBlockedDanmakuCount = hiveBool('showBlockedDanmakuCount', true);
+  /// 重复弹幕合并时显示合并次数（原文 ×N）
+  final RxBool collapseRepeatedShowCount = hiveBool('collapseRepeatedShowCount', true);
+
+  // ---- 平台主题色（礼物卡片 / 醒目留言卡片）----
+  /// 礼物卡片使用平台主题色（关闭后仍按礼物图标主色着色）
+  final RxBool giftCardPlatformTheme = hiveBool('giftCardPlatformTheme', true);
+  /// 醒目留言卡片使用平台主题色（关闭后沿用平台下发的 SC 配色）
+  final RxBool superChatPlatformTheme = hiveBool('superChatPlatformTheme', true);
+
   // ---- 上游移植：重复弹幕合并 + 相似弹幕过滤 ----
   final RxBool collapseRepeatedDanmaku = hiveBool('collapseRepeatedDanmaku', false);
   final RxInt repeatedDanmakuWindowSeconds = hiveInt('repeatedDanmakuWindowSeconds', 5);
@@ -120,6 +148,11 @@ class DanmakuSettingsController extends GetxController {
     danmakuSimilarityThreshold.v = danmakuSimilarityThreshold.v.clamp(50, 100).toInt();
     danmakuSimilarityCacheDuration.v = danmakuSimilarityCacheDuration.v.clamp(1, 60).toInt();
     danmakuSimilarityMaxCacheSize.v = danmakuSimilarityMaxCacheSize.v.clamp(20, 1000).toInt();
+    danmakuFixedDuration.v = danmakuFixedDuration.v.clamp(2, 10).toInt();
+    danmakuRecentListLines.v = danmakuRecentListLines.v.clamp(3, 20).toInt();
+    if (!const ['scroll', 'top', 'bottom', 'list'].contains(danmakuDisplayStyle.v)) {
+      danmakuDisplayStyle.v = 'scroll';
+    }
     if (danmakuInteractionMigration.v < 1) {
       enableDanmakuTapInteraction.v = true;
       enableDanmakuLongPressInteraction.v = true;
@@ -151,6 +184,29 @@ class DanmakuSettingsController extends GetxController {
 
   static String roomGiftCardKey(String? platform, String? roomId) =>
       '${platform?.trim().toLowerCase() ?? ''}|${roomId?.trim() ?? ''}';
+
+  /// 是否为标记用户（大小写/首尾空格不敏感）
+  bool isMarkedUser(String? userName) {
+    final name = (userName ?? '').trim().toLowerCase();
+    if (name.isEmpty) return false;
+    return markedDanmakuUsers.any((e) => e.trim().toLowerCase() == name);
+  }
+
+  /// 切换标记用户；返回切换后是否处于标记状态
+  bool toggleMarkedUser(String userName) {
+    final name = userName.trim();
+    if (name.isEmpty) return false;
+    final key = name.toLowerCase();
+    final next = List<String>.from(markedDanmakuUsers);
+    final existed = next.any((e) => e.trim().toLowerCase() == key);
+    if (existed) {
+      next.removeWhere((e) => e.trim().toLowerCase() == key);
+    } else {
+      next.add(name);
+    }
+    markedDanmakuUsers.v = next;
+    return !existed;
+  }
 
   /// 当前直播间（platform|roomId）的房间级屏蔽关键词列表
   List<String> roomDanmakuBlocksOf(String? platform, String? roomId) =>
@@ -247,6 +303,17 @@ class DanmakuSettingsController extends GetxController {
       'enableDanmakuLongPressInteraction': enableDanmakuLongPressInteraction.v,
       'savedDanmakuTemplate': savedDanmakuTemplate.v,
       'officialShieldEnabled': officialShieldEnabled.v,
+      'danmakuDisplayStyle': danmakuDisplayStyle.v,
+      'danmakuScrollReverse': danmakuScrollReverse.v,
+      'danmakuFixedDuration': danmakuFixedDuration.v,
+      'danmakuRecentListLines': danmakuRecentListLines.v,
+      'danmakuColoredOnly': danmakuColoredOnly.v,
+      'enableMarkedUserHighlight': enableMarkedUserHighlight.v,
+      'markedDanmakuUsers': markedDanmakuUsers.v,
+      'showBlockedDanmakuCount': showBlockedDanmakuCount.v,
+      'collapseRepeatedShowCount': collapseRepeatedShowCount.v,
+      'giftCardPlatformTheme': giftCardPlatformTheme.v,
+      'superChatPlatformTheme': superChatPlatformTheme.v,
       'enablePipDanmaku': enablePipDanmaku.v,
       'pipDanmakuAutoScale': pipDanmakuAutoScale.v,
       'pipDanmakuNoEmojiMode': pipDanmakuNoEmojiMode.v,
@@ -303,6 +370,18 @@ class DanmakuSettingsController extends GetxController {
     enableDanmakuLongPressInteraction.v = json['enableDanmakuLongPressInteraction'] ?? true;
     savedDanmakuTemplate.v = json['savedDanmakuTemplate']?.toString() ?? '';
     officialShieldEnabled.v = json['officialShieldEnabled'] ?? false;
+    final style = json['danmakuDisplayStyle']?.toString() ?? 'scroll';
+    danmakuDisplayStyle.v = const ['scroll', 'top', 'bottom', 'list'].contains(style) ? style : 'scroll';
+    danmakuScrollReverse.v = json['danmakuScrollReverse'] ?? false;
+    danmakuFixedDuration.v = ((json['danmakuFixedDuration'] as num?)?.toInt() ?? 4).clamp(2, 10).toInt();
+    danmakuRecentListLines.v = ((json['danmakuRecentListLines'] as num?)?.toInt() ?? 8).clamp(3, 20).toInt();
+    danmakuColoredOnly.v = json['danmakuColoredOnly'] ?? false;
+    enableMarkedUserHighlight.v = json['enableMarkedUserHighlight'] ?? true;
+    markedDanmakuUsers.v = List<String>.from(json['markedDanmakuUsers'] ?? const <String>[]);
+    showBlockedDanmakuCount.v = json['showBlockedDanmakuCount'] ?? true;
+    collapseRepeatedShowCount.v = json['collapseRepeatedShowCount'] ?? true;
+    giftCardPlatformTheme.v = json['giftCardPlatformTheme'] ?? true;
+    superChatPlatformTheme.v = json['superChatPlatformTheme'] ?? true;
     enablePipDanmaku.v = json['enablePipDanmaku'] ?? defaultEnablePipDanmaku;
     pipDanmakuAutoScale.v = json['pipDanmakuAutoScale'] ?? defaultPipDanmakuAutoScale;
     pipDanmakuNoEmojiMode.v =
@@ -366,6 +445,20 @@ class DanmakuSettingsController extends GetxController {
       'enableDanmakuLongPressInteraction': danmaku['enableDanmakuLongPressInteraction'] ?? true,
       'savedDanmakuTemplate': danmaku['savedDanmakuTemplate']?.toString() ?? '',
       'officialShieldEnabled': danmaku['officialShieldEnabled'] ?? false,
+      'danmakuDisplayStyle': const ['scroll', 'top', 'bottom', 'list']
+              .contains(danmaku['danmakuDisplayStyle']?.toString())
+          ? danmaku['danmakuDisplayStyle'].toString()
+          : 'scroll',
+      'danmakuScrollReverse': danmaku['danmakuScrollReverse'] ?? false,
+      'danmakuFixedDuration': ((danmaku['danmakuFixedDuration'] as num?)?.toInt() ?? 4).clamp(2, 10).toInt(),
+      'danmakuRecentListLines': ((danmaku['danmakuRecentListLines'] as num?)?.toInt() ?? 8).clamp(3, 20).toInt(),
+      'danmakuColoredOnly': danmaku['danmakuColoredOnly'] ?? false,
+      'enableMarkedUserHighlight': danmaku['enableMarkedUserHighlight'] ?? true,
+      'markedDanmakuUsers': List<String>.from(danmaku['markedDanmakuUsers'] ?? const <String>[]),
+      'showBlockedDanmakuCount': danmaku['showBlockedDanmakuCount'] ?? true,
+      'collapseRepeatedShowCount': danmaku['collapseRepeatedShowCount'] ?? true,
+      'giftCardPlatformTheme': danmaku['giftCardPlatformTheme'] ?? true,
+      'superChatPlatformTheme': danmaku['superChatPlatformTheme'] ?? true,
       'enablePipDanmaku': danmaku['enablePipDanmaku'] ?? defaultEnablePipDanmaku,
       'pipDanmakuAutoScale': danmaku['pipDanmakuAutoScale'] ?? defaultPipDanmakuAutoScale,
       'pipDanmakuNoEmojiMode':

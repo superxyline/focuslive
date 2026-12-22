@@ -13,11 +13,11 @@ import 'package:pure_live/modules/live_play/states/load_type.dart';
 import 'package:pure_live/common/utils/share_command_handler.dart';
 import 'package:pure_live/modules/live_play/widgets/play_other.dart';
 import 'package:pure_live/modules/live_play/widgets/danmaku_tab.dart';
+import 'package:pure_live/modules/live_play/widgets/room_timer_dialog.dart';
 import 'package:pure_live/modules/live_play/widgets/video_keyboard.dart';
 import 'package:pure_live/modules/live_play/local_interaction_sheet.dart';
 import 'package:pure_live/modules/live_play/widgets/local_gift_effect.dart';
 import 'package:pure_live/modules/live_play/controllers/player_state.dart';
-import 'package:pure_live/common/services/settings/app_settings_controller.dart';
 import 'package:pure_live/modules/live_play/controllers/live_play_controller.dart';
 import 'package:pure_live/player/utils/orientation_policy.dart';
 import 'package:pure_live/modules/live_play/widgets/video_player/video_controller_panel.dart';
@@ -921,69 +921,7 @@ class LivePlayPage extends GetView<LivePlayController> {
   }
 
   void showTimerDialog(BuildContext context) {
-    final durationController = TextEditingController(text: controller.state.value.ui.closeTimes.toString());
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(i18n('room_playback_timer')),
-        content: Obx(() {
-          final uiState = controller.state.value.ui;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SwitchListTile(
-                title: Text(i18n('room_playback_timer_enable')),
-                subtitle: Text(i18n('room_playback_timer_desc')),
-                contentPadding: EdgeInsets.zero,
-                value: uiState.closeTimeFlag,
-                activeThumbColor: Theme.of(context).colorScheme.primary,
-                onChanged: (bool value) => controller.updateTimerFlag(value),
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: const [15, 30, 45, 60, 90, 120, 240, 480]
-                    .map(
-                      (minutes) => ActionChip(
-                        label: Text('$minutes ${i18n('minutes')}'),
-                        onPressed: () => durationController.text = minutes.toString(),
-                      ),
-                    )
-                    .toList(),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: durationController,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: i18n('room_playback_timer_duration'),
-                  suffixText: i18n('minutes'),
-                  helperText: i18n('room_playback_timer_custom_hint'),
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-            ],
-          );
-        }),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(i18n('cancel'))),
-          FilledButton(
-            onPressed: () {
-              final minutes = int.tryParse(durationController.text.trim());
-              if (minutes == null || minutes < 1 || minutes > AppSettingsController.maxSleepMinutes) {
-                ToastUtil.show(i18n('room_playback_timer_custom_hint'));
-                return;
-              }
-              controller.updateTimerTimes(minutes);
-              controller.updateTimerFlag(true);
-              Navigator.of(context).pop();
-            },
-            child: Text(i18n('start_timer')),
-          ),
-        ],
-      ),
-    ).whenComplete(durationController.dispose);
+    showRoomTimerDialog(context, controller);
   }
 }
 
