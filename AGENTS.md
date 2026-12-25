@@ -9,7 +9,7 @@
 - `assets/`: runtime images, icons, translations, WebDAV tutorial media and version metadata.
 - `test/`: Flutter tests named `*_test.dart`.
 - `tool/`: reproducible local quality, interface, packaging, installation and release scripts.
-- `docs/`: build, dependency and feature documentation.
+- `docs/`: 交接文档（唯一维护文档 `docs/HANDOVER.md`，custom 分支的构建/发版/待办以它为准）。
 - `android/`, `windows/`, `ios/`, `macos/`: platform projects. Primary maintained release targets are Android and Windows.
 
 ## Toolchain and commands
@@ -31,7 +31,7 @@ PowerShell -ExecutionPolicy Bypass -File .\tool\local_ci.ps1
 
 Do not run `dart format .` across the whole repository. `lib/core/scripts/douyin_sign.dart` vendors raw JavaScript and is intentionally excluded by `tool/local_ci.ps1`. Format changed Dart files through the local gate.
 
-Package locally with `tool/build_local_release.ps1`; see `docs/BUILD_AND_RELEASE.md`. GitHub workflows are manual fallback jobs, not the primary release path.
+Package locally with `tool/build_local_release.ps1`; for the custom branch (Focus Live) build/release steps see `docs/HANDOVER.md` (do NOT use `tool/publish_local_release.ps1`). GitHub workflows are manual fallback jobs, not the primary release path.
 
 ## Style and tests
 

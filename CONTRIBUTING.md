@@ -33,7 +33,7 @@ PowerShell -ExecutionPolicy Bypass -File .\tool\local_ci.ps1
 PowerShell -ExecutionPolicy Bypass -File .\tool\build_local_release.ps1
 ```
 
-Android UI、播放器、画中画或弹幕改动应在真机验证；Windows 小窗、安装器或运行时资源改动应完成便携包和安装包启动验证。具体流程见 [构建与发布](docs/BUILD_AND_RELEASE.md)。
+Android UI、播放器、画中画或弹幕改动应在真机验证；Windows 小窗、安装器或运行时资源改动应完成便携包和安装包启动验证。具体流程见 [交接文档](docs/HANDOVER.md)。
 
 ## 提交规范
 

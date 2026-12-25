@@ -6,7 +6,6 @@ Key entry points:
 
 - Full local gate: `PowerShell -ExecutionPolicy Bypass -File .\tool\local_ci.ps1`
 - Local packages: `PowerShell -ExecutionPolicy Bypass -File .\tool\build_local_release.ps1`
-- Build and release details: [`docs/BUILD_AND_RELEASE.md`](docs/BUILD_AND_RELEASE.md)
-- Dependency constraints: [`docs/DEPENDENCY_AUDIT.md`](docs/DEPENDENCY_AUDIT.md)
+- Build, release, pending features and known issues: [`docs/HANDOVER.md`](docs/HANDOVER.md) (single maintained doc for the custom branch)
 
 Use the repository wrapper in `tool/flutterw.ps1`, preserve `pubspec.lock`, and keep credentials and signing material outside Git.
