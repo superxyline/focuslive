@@ -6,30 +6,31 @@
 ## 0. 一句话现状
 
 - 仓库：`E:/codex/pure_live`，分支 **`custom`**，远端 **`superxyline/focuslive`**（Gitee remote `gitee`、GitHub remote **`github-ssh`**）
-- 当前 HEAD：`c8575880e`（重写本交接文档的提交）；最新 tag **`v2.8.4`**（`4cc94afe7`，已发 GitHub + Gitee）
-- 版本：`pubspec.yaml` = **`2.8.5+6057`**（2026-12-26 发版，流程见第 4 节）；下一版应为 **`2.8.6+6058`**
+- 最新 tag **`v2.8.5`**（`eb887bd59`，2026-12-26 已发 GitHub + Gitee）；其后的提交只是本文档的更新
+- 版本：`pubspec.yaml` = **`2.8.5+6057`**；下一版应为 **`2.8.6+6058`**
 - App 显示名 **专注直播 / Focus Live**；Android 包名 **`com.superxyline.purelive`**（不改）；Dart 包名 `pure_live`（不改）
 - 平台：B站 / 斗鱼 / 虎牙 / 抖音 / 快手；一套 APK 三套 UI（手机 / 平板 / 电视）
 - 服务端 `nas/`：Node/Fastify + Vue3，**1.0.2** 已挂在 v2.8.2 Release（三端只随大功能更新）
-- **v2.8.5 于 2026-12-26 发版**，带走第 2 节 8 项改动：2.1–2.4 手机实测通过；2.8 音量增强修复平板实测通过；**2.5 音量键同步 / 2.6 刷新提速 / 2.7 卡片动画只过了 `flutter analyze lib/`（零 error，61 条存量 warning/info），平板装了含改动的包但没有专门回归**
+- **工作区干净，无未发版改动**。v2.8.5（2026-12-26）带走了第 2 节 8 项改动：2.1–2.4 手机实测通过；2.8 音量增强修复平板实测通过；**2.5 音量键同步 / 2.6 刷新提速 / 2.7 卡片动画只过了 `flutter analyze lib/`（零 error，61 条存量 warning/info），平板装了含改动的包但没有专门回归，手机 / 电视未装**
 
 ## 1. 版本历史
 
 | 版本 | 提交 / tag | 要点 |
 | --- | --- | --- |
-| **v2.8.4** | `4cc94afe7` / `v2.8.4` | 弹幕样式扩展/增强/TV 表情、自动换台、定时关闭增强（全屏顶栏入口+角标点击关闭）、截图进系统相册 `Pictures/FocusLive`（MediaStore 原生通道）、斗鱼/虎牙礼物真实图标、斗鱼 `gfid=0` 背包道具 emoji 兜底、礼物/SC 平台主题色、平台页签图标/隐藏空站点/搜索只看已关注、按房间记忆音量修复、更新弹窗忽略修复、平台页签银白条与弹幕列表灰块修复 |
+| **v2.8.5** | `eb887bd59` / `v2.8.5` | 音量增强在安卓 / 电视不生效修复（libmpv 无 alimiter，改读回核对 + mpv 软件音量兜底）、音量键与软件音量同步（系统音量 × 内核增益）、关注刷新再提速（B站 / 斗鱼批量接口、回前台 15s、重按关注页签刷新、虎牙防缓存、失败房间冷却）、关注卡片出入场动画、斗鱼 / 虎牙贵宾 + B站舰长 + 抖音 / 快手在线观众、橙色图钉徽标、关注页状态标签窄屏四等分、液态玻璃底栏磨砂裁胶囊 |
+| v2.8.4 | `4cc94afe7` / `v2.8.4` | 弹幕样式扩展/增强/TV 表情、自动换台、定时关闭增强（全屏顶栏入口+角标点击关闭）、截图进系统相册 `Pictures/FocusLive`（MediaStore 原生通道）、斗鱼/虎牙礼物真实图标、斗鱼 `gfid=0` 背包道具 emoji 兜底、礼物/SC 平台主题色、平台页签图标/隐藏空站点/搜索只看已关注、按房间记忆音量修复、更新弹窗忽略修复、平台页签银白条与弹幕列表灰块修复 |
 | v2.8.3 | `d0a90dabe` / `v2.8.3` | B站 play-gateway `try_look=1` 游客原画兜底；TV 弹幕零重叠（无空车道宁丢不叠、同文本 6 秒去重）；检查更新/关于地址切 `focuslive` |
 | v2.8.2 | `59bd8ed48` / `v2.8.2` | 关注「已开播」刷新合并为单通道并发池（三端）；房间「画面弹幕」开关改本地状态；B站平台限制分类提示；斗鱼续期加固；摘除空壳页大小选择器 |
 | v2.8.1 | `63d5f89a2` / `v2.8.1` | 分页并发竞态根治（代次+同步占位）；斗鱼分页 40→120 |
 | v2.8.0 | — | 改名专注直播；抖音游客 ttwid 注册接口 + 搜索 cursor 翻页；斗鱼过滤轮播/游客兜底；PiP 两段式 |
 
 - **v2.8.2 的 5 个 Release 资产**：3 个 APK + `focuslive-1.0.2.fpk` + `focus_live_portable_1.0.2.zip`（服务端 1.0.2）。
-- **v2.8.3 / v2.8.4 只有 3 个 APK**（服务端无改动）。
-- v2.8.4 更新日志完整版在根目录 `RELEASE_NOTES.md` 顶部；README 也有【v2.8.4】条目与「更新记录」章节。
+- **v2.8.3 / v2.8.4 / v2.8.5 只有 3 个 APK**（服务端无改动）。
+- v2.8.5 更新日志完整版在根目录 `RELEASE_NOTES.md` 顶部；README 也有【v2.8.5】条目与「更新记录」章节。
 
-## 2. 未发版功能（工作区未提交，计划进 v2.8.5）
+## 2. v2.8.5 新增功能（已发版，留作实现细节参考）
 
-`git status --short` 是一批 M 文件 + 1 个新增文件，对应下面 7 项功能（`lib/core/interface/live_site.dart` 之前只有 CRLF 行尾标记，12-26 起有实质改动）：
+以下 8 项（2.1–2.8）已随 v2.8.5 提交（`eb887bd59`）并发版，保留实现细节供后续维护。涉及文件：
 
 ```
 assets/translations/{en,zh}.json        lib/core/danmaku/{douyu,huya}_danmaku.dart
@@ -40,7 +41,8 @@ lib/modules/home/home_page.dart         lib/modules/home/widgets/liquid_glass_ba
 lib/modules/favorite/{favorite_controller,room_grid_view}.dart
 lib/modules/live_play/controllers/live_play_controller.dart
 lib/modules/live_play/widgets/{live_play_page,live_room_info_page}.dart
-lib/modules/live_play/widgets/video_player/video_controller.dart   lib/tv/pages/{tv_play_page,tv_home_page}.dart
+lib/modules/live_play/widgets/video_player/video_controller.dart   lib/player/adapters/media_kit_adapter.dart
+lib/tv/pages/{tv_play_page,tv_home_page}.dart
 ```
 
 ### 2.1 五平台贵宾 / 舰长 / 在线观众数（手机实测通过）
@@ -78,7 +80,7 @@ lib/modules/live_play/widgets/video_player/video_controller.dart   lib/tv/pages/
 - 修复：`liquid_glass_bar.dart` `RenderLiquidGlass.paint` 磨砂分支改用 `context.pushClipPath` 把 BackdropFilter 输出裁成胶囊 RRect（新增 `_clip` LayerHandle 复用并在 `dispose` 释放）；shader 路径保持 `inflate(_margin)` 矩形 clip（shader 自己按胶囊 SDF 输出 alpha）。
 - 验证：手机（小米 houji 23127PN0CC）装 arm64 release 截图确认圆角外恢复清晰卡片。支持 shader 的设备路径未验证。
 
-### 2.5 移动端软件音量与音量键同步（12-26 新增，只过了 analyze，未装机）
+### 2.5 移动端软件音量与音量键同步（v2.8.5；平板装了含改动的包，音量键跟随等未专门回归）
 
 用户反馈「软件音量和手机按键音量不同步」。`video_controller.dart` 的音量回调整体重写：
 
@@ -89,7 +91,7 @@ lib/modules/live_play/widgets/video_player/video_controller.dart   lib/tv/pages/
 - 涉及插件 `volume_controller` 3.7.1：`setVolume` 按 `round(v × max)` 取整档位，监听靠 `VOLUME_CHANGED_ACTION` 广播 + ContentObserver，App 自己的设置也会收到回调。
 - 🔴 待真机验证：音量键按下 App 音量提示是否跟随、是否与系统音量面板重复出现；蓝牙耳机；开关音量增强；进房时按键值采纳是否符合预期。
 
-### 2.6 已开播状态刷新提速（12-26 新增，只过了 analyze，未装机）
+### 2.6 已开播状态刷新提速（v2.8.5；批量接口已实测，App 内刷新效果未专门回归）
 
 用户反馈「已开播状态刷新还是慢」。调研结论（子代理通读上游 liuchuancong/pure_live、wzgrx/PureLive、dart_simple_live 上游与 sunset-L fork、PiliPlus + GitHub）：**只有 wzgrx 用了批量接口**，没有任何项目用推送或优先级排序；上游 / wzgrx 回前台门槛 15s、失败房间 5 分钟冷却、重新进关注页即刷新；Simple Live 按平台交错排队。落地：
 
@@ -107,7 +109,7 @@ lib/modules/live_play/widgets/video_player/video_controller.dart   lib/tv/pages/
 - 🔴 待真机验证：B站批量在有登录 Cookie 下是否稳定；斗鱼只认未开播行后「开播」是否仍及时；虎牙 / 抖音 / 快手房间仍逐个刷新的总耗时；电视端刷新后列表正常。
 - 未做（可选）：虎牙 / 抖音 / 快手没有批量接口；`getRoomBaseInfo?req_biz=web_room_componet&room_ids=` 是文档里的另一个 B站批量接口，实测返回 -400 未采用。
 
-### 2.7 关注页卡片出入场动画（12-26 新增，只过了 analyze，未装机）
+### 2.7 关注页卡片出入场动画（v2.8.5；未专门回归）
 
 用户反馈「更新直播间状态时首页的直播间卡片会突兀出现或消失」。
 
@@ -117,7 +119,7 @@ lib/modules/live_play/widgets/video_player/video_controller.dart   lib/tv/pages/
 - 组件侧：`RoomGridView` 改为 StatefulWidget，消费变化记录（`_applyChange`）、维护淡出集合 `_leaving` 与淡入集合 `_enteringKeys`（1 秒后清空，滚出缓存区再滚回来不重复淡入），`_RoomCardTransition`（`TickerProviderStateMixin`，入场离场各建一个 controller）做实际的淡入淡出。
 - 🔴 待真机验证：开播 / 下播时动画观感；多列网格下消失卡片的原位归位；快速连续刷新；平板 / 电视（电视用 `TvRoomCard`，未改）。
 
-### 2.8 音量增强（内核增益）在安卓 / 电视端不生效修复（12-26，平板实测通过）
+### 2.8 音量增强（内核增益）在安卓 / 电视端不生效修复（v2.8.5，平板实测通过）
 
 用户反馈「内核增益音量功能不生效」，授权用平板自动调试。
 
@@ -154,16 +156,17 @@ lib/modules/live_play/widgets/video_player/video_controller.dart   lib/tv/pages/
   - **Git Bash 调 adb pull/shell 远程路径要加 `MSYS_NO_PATHCONV=1`**，否则 `/sdcard/...` 被转成 Windows 路径
 - 网络：本机默认代理 `http://127.0.0.1:7350`；NAS 代理 `http://192.168.31.26:7890`
 - 研究克隆：`E:/codex/_research/`（`wzgrx`、`sl_fork`、`sl_upstream`、`upstream_pure_live`、`piliplus`）
-- 发版脚本历史目录：`E:/codex/_release_284/`（`make_body.py`、`release_284.py`、`release_gitee_284.py`、`release_body.md`）；更早 `_release_283/`
+- 发版脚本历史目录：`E:/codex/_release_285/`（`make_body.py`、`release_285.py`、`release_gitee_285.py`、`release_body.md`，以及更新日志底稿 `notes_section.md` / `commit_msg.txt` / `build_285.log`）；更早 `_release_284/`、`_release_283/`
 
-## 4. 发版流程（Android App，以 v2.8.5 为例）
+## 4. 发版流程（Android App，以 v2.8.6 为例）
 
-1. `pubspec.yaml` 版本号 +1（`2.8.5+6057`）；`RELEASE_NOTES.md` 顶部加章节；`README.md` 功能列表加【v2.8.5】条目并加「更新记录」条目
+1. `pubspec.yaml` 版本号 +1（`2.8.6+6058`）；`RELEASE_NOTES.md` 顶部加章节；`README.md` 功能列表加【v2.8.6】条目并加「更新记录」条目
 2. `flutter analyze lib/` → 构建三架构 APK
-3. `git commit`（Conventional Commit）→ `git tag -a v2.8.5` → `git push gitee custom v2.8.5`、`git push github-ssh custom v2.8.5`
-4. 发版脚本：复制 `E:/codex/_release_284/` → `E:/codex/_release_285/`，改 `make_body.py` / `release_285.py` / `release_gitee_285.py` 里的 `TAG`、`VERSION` 与资产名（仓库已是 `focuslive`）
+3. `git commit`（Conventional Commit）→ `git tag -a v2.8.6` → `git push gitee custom v2.8.6`、`git push github-ssh custom v2.8.6`
+4. 发版脚本：复制 `E:/codex/_release_284/` → `E:/codex/_release_285/`，改 `make_body.py` / `release_286.py` / `release_gitee_286.py` 里的 `TAG`、`VERSION` 与资产名（仓库已是 `focuslive`）
+   - 三个脚本可直接由上一版 sed 生成（`2.8.5→2.8.6`、`285→286`），记得把正文里「本版为 … 版」的性质描述改成新版；`release_28x.py` 已带幂等（Release 已存在则复用，上传中断可直接重跑）
    - `make_body.py`：从 `RELEASE_NOTES.md` 抽本节 + 现算 APK SHA-256 → `release_body.md`
-   - `release_285.py`：GitHub 建 Release 并上传三个 APK（`FocusLive-X.Y.Z-{abi}.apk`）；`release_gitee_285.py`：Gitee 建发行版（**附件配额满，只写正文，下载走 GitHub 直链**）
+   - `release_286.py`：GitHub 建 Release 并上传三个 APK（`FocusLive-X.Y.Z-{abi}.apk`）；`release_gitee_286.py`：Gitee 建发行版（**附件配额满，只写正文，下载走 GitHub 直链**）
    - 凭证从 `git credential fill` 读（不要写进文档/仓库）
 5. 核对：GitHub `releases/latest`、Gitee `focuslive/releases/latest`；Gitee 旧路径 `.../purelive/releases/latest` 仍应返回新版本（老客户端检查更新靠它）
 6. Release 标题「专注直播 vX.Y.Z · Focus Live」；`release_body.md` 里的 SHA 必须与已上传 APK 一致（生成正文后别再重新构建）
@@ -229,20 +232,21 @@ lib/modules/live_play/widgets/video_player/video_controller.dart   lib/tv/pages/
 ## 8. 已知限制 / 待验证 / 待办
 
 ### 待实机回归（下一包）
-- **12-26 新增三项（未构建未装机，优先）**：音量键同步（2.5）、已开播刷新（2.6）、卡片出入场动画（2.7）——各自的待验证点见对应小节
-- **未发版前 4 项**：平板/电视装含 v2.8.5 改动的包回归（图钉、四标签宽屏不变、TV 信息卡贵宾数、液态玻璃竖栏）；抖音/快手回退在线观众；超大字体的四标签显示；支持 shader 设备的玻璃路径
+- **v2.8.5 三项未专门回归（优先）**：音量键同步（2.5）、已开播刷新（2.6）、卡片出入场动画（2.7）——各自的待验证点见对应小节；平板装了含改动的包，手机 / 电视未装
+- **v2.8.5 其余 4 项**：平板 / 电视装 v2.8.5 包回归（图钉、四标签宽屏不变、TV 信息卡贵宾数、液态玻璃竖栏）；抖音/快手回退在线观众；超大字体的四标签显示；支持 shader 设备的玻璃路径
 - **v2.8.4 遗留**：电视端完整回归（贵宾数/图钉/玻璃/弹幕表情）；手机/平板液态玻璃按压缩放、自动换台真实关播场景
 - **v2.8.2 / v2.8.3 遗留**：关注列表下播是否及时消失、整体刷新速度、直播间关弹幕后再开、B站游客原画能否播/能播多久、TV 弹幕零重叠视觉、更新弹窗「忽略此版本」真机持久化
 
 ### 平台限制
 - **B站「迷影社」545007**：`all_special_types` 含 1、`is_sp=1`、`playurl=null`，是**大会员专属**，App 只负责提示；登录大会员能否播未验证（本地无大会员 cookie）
 - **抖音搜索**：游客只给 ttwid 仍返回 `status_code=2483 请先登录`，需网页登录完整 Cookie；原生搜索仍可能被风控（`verify_check`），App 提示并用「用网页搜索抖音」兜底；**主播搜索未做**（`searchAnchors` 仍 throw）；「搜索授权」Cookie 用途拆分未做（评估过 `sunset-L/dart_simple_live_fork`，决定暂不做）
+- **安卓 / 电视播放内核滤镜受限**：打包的 libmpv 没有 `alimiter` / `loudnorm`（Predidit v1.2.7 与最新 v1.3.2 同）——音量增强 >100% 为硬削波、音量均衡不生效（见 2.8）；根治需换带完整 FFmpeg 滤镜的内核或自编译
 - **服务端差距**：抖音 720p 网页兜底（播放器侧，不适用）、斗鱼登录态自动续期（LTP0）未实现、虎牙用 `sFlvAntiCode` 而非 TUP；Docker 镜像未本地验证
 
 ### 明确不做 / 已否决
 - 主播开播提醒（用户明确不做；通知基建有三缺口：Android 13+ 权限、`cancelAll` 误伤、点击回调）
 - Rust 重写（12-20 评估：不全量重写；Flutter UI + `flutter_rust_bridge` 纯函数内核运行效率≈无提升，仅服务端共用核心才划算；未动代码）
-- 全量引入 `material_ui` 迁移（评估结论：不推荐，见 2.8）
+- 全量引入 `material_ui` 迁移（评估结论：不推荐，见 2.9）
 
 ### 安全
 - 旧交接文档（已删、从未入库）里出现过明文 Gitee token，若该 token 仍有效建议吊销重置；仓库/文档里不要再写任何 token
@@ -259,10 +263,9 @@ lib/modules/live_play/widgets/video_player/video_controller.dart   lib/tv/pages/
 
 ## 9. 下一对话建议
 
-1. **先构建装机验证 12-26 新增三项**（音量键同步 / 已开播刷新 / 卡片动画，见 2.5–2.7）：手机装 arm64 测试包，重点看音量键按下 App 音量提示是否跟随、B站 + 斗鱼关注列表刷新是否明显变快、开播 / 下播时卡片动画观感；再上平板、电视
-2. **发 v2.8.5**（带上工作区 7 项未发版功能）：升 `2.8.5+6057`、补 `RELEASE_NOTES.md` / `README.md`、`flutter analyze lib/`、构建三架构 APK、commit + tag + 双远端推送、复制 `_release_284/` → `_release_285/` 发版
-3. 装机回归：平板、电视装新包（电视需先重开网络调试）；重点 TV 信息卡贵宾数、平板图钉/四标签宽屏不变、抖音/快手在线观众、玻璃竖栏
-4. 可选：UI 轻快化方案 A（改全局 token 看观感，1–2 天）；关注页「可见时定时保活刷新」（未做，担心对虎牙 / 抖音 / 快手逐房间请求的频率）
+1. **v2.8.5 装机回归**：手机 / 电视装 v2.8.5 正式包（电视装 armeabi-v7a 包，需先重开网络调试），重点：音量键按下 App 音量提示是否跟随、B站 + 斗鱼关注列表刷新是否明显变快、开播 / 下播时卡片动画观感、TV 信息卡贵宾数、平板图钉 / 四标签宽屏不变、抖音 / 快手在线观众、玻璃竖栏
+2. 可选：安卓 / 电视音量增强的削波与音量均衡失效——换带完整 FFmpeg 滤镜的 libmpv 或自编译内核加入 alimiter / loudnorm（见 2.8）；换内核前可考虑在设置页把「音量均衡」标注为仅桌面端生效
+3. 可选：UI 轻快化方案 A（改全局 token 看观感，1–2 天）；关注页「可见时定时保活刷新」（未做，担心对虎牙 / 抖音 / 快手逐房间请求的频率）
 
 ## 10. 协作约定
 
