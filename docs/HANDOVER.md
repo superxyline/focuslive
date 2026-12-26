@@ -163,7 +163,7 @@ lib/tv/pages/{tv_play_page,tv_home_page}.dart
 1. `pubspec.yaml` 版本号 +1（`2.8.6+6058`）；`RELEASE_NOTES.md` 顶部加章节；`README.md` 功能列表加【v2.8.6】条目并加「更新记录」条目
 2. `flutter analyze lib/` → 构建三架构 APK
 3. `git commit`（Conventional Commit）→ `git tag -a v2.8.6` → `git push gitee custom v2.8.6`、`git push github-ssh custom v2.8.6`
-4. 发版脚本：复制 `E:/codex/_release_284/` → `E:/codex/_release_285/`，改 `make_body.py` / `release_286.py` / `release_gitee_286.py` 里的 `TAG`、`VERSION` 与资产名（仓库已是 `focuslive`）
+4. 发版脚本：复制 `E:/codex/_release_285/` → `E:/codex/_release_286/`，改 `make_body.py` / `release_286.py` / `release_gitee_286.py` 里的 `TAG`、`VERSION` 与资产名（仓库已是 `focuslive`）
    - 三个脚本可直接由上一版 sed 生成（`2.8.5→2.8.6`、`285→286`），记得把正文里「本版为 … 版」的性质描述改成新版；`release_28x.py` 已带幂等（Release 已存在则复用，上传中断可直接重跑）
    - `make_body.py`：从 `RELEASE_NOTES.md` 抽本节 + 现算 APK SHA-256 → `release_body.md`
    - `release_286.py`：GitHub 建 Release 并上传三个 APK（`FocusLive-X.Y.Z-{abi}.apk`）；`release_gitee_286.py`：Gitee 建发行版（**附件配额满，只写正文，下载走 GitHub 直链**）
