@@ -901,6 +901,7 @@ class RenderLiquidGlass extends RenderProxyBox {
   }
 
   final LayerHandle<BackdropFilterLayer> _backdrop = LayerHandle();
+  final LayerHandle<ClipPathLayer> _clip = LayerHandle();
 
   @override
   void attach(PipelineOwner owner) {
@@ -917,6 +918,7 @@ class RenderLiquidGlass extends RenderProxyBox {
   @override
   void dispose() {
     _backdrop.layer = null;
+    _clip.layer = null;
     _shader?.dispose();
     super.dispose();
   }
@@ -940,8 +942,7 @@ class RenderLiquidGlass extends RenderProxyBox {
     final program = _program;
     final filter = program == null ? _frostedFilter() : _shaderFilter(program, dropRect.shift(-offset));
     if (filter != null) {
-      final clip = program == null ? Offset.zero & size : (Offset.zero & size).inflate(_margin);
-      context.pushClipRect(needsCompositing, offset, clip, (context, offset) {
+      void paintGlass(PaintingContext context, Offset offset) {
         final layer = (_backdrop.layer ??= BackdropFilterLayer())..filter = filter;
         context.pushLayer(layer, (context, offset) {
           final here = dropRect.shift(offset - bounds.topLeft);
@@ -952,7 +953,26 @@ class RenderLiquidGlass extends RenderProxyBox {
           }
           super.paint(context, offset);
         }, offset);
-      });
+      }
+
+      if (program == null) {
+        // 磨砂降级：BackdropFilter 会把模糊后的背景铺满整个矩形，必须把输出
+        // 裁成胶囊形状，否则左右圆角外仍会露出方形的模糊玻璃。
+        final capsule = Path()..addRRect(RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(_radius)));
+        _clip.layer = context.pushClipPath(
+          needsCompositing,
+          offset,
+          Offset.zero & size,
+          capsule,
+          paintGlass,
+          oldLayer: _clip.layer,
+        );
+      } else {
+        // shader 路径：按胶囊 SDF 自己输出 alpha，矩形 clip 只用于给边缘
+        // 折射/模糊留出周边像素。
+        final clip = (Offset.zero & size).inflate(_margin);
+        context.pushClipRect(needsCompositing, offset, clip, paintGlass);
+      }
       return;
     }
     _paintFallback(context.canvas, bounds, dropRect);

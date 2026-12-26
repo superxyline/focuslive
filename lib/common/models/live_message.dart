@@ -23,6 +23,13 @@ class LiveAudienceUpdate {
   final int value;
 }
 
+/// 平台专属贵宾/付费观众数（斗鱼/虎牙贵宾、B站舰长等），不是人气值。
+class LiveVipCount {
+  const LiveVipCount({required this.value});
+
+  final int value;
+}
+
 class LiveMessage {
   /// 消息类型
   final LiveMessageType type;

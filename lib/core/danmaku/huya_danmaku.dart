@@ -154,6 +154,42 @@ class HuyaDanmaku implements LiveDanmaku {
     } catch (e) {
       CoreLog.error(e);
     }
+    // 贵宾数：进房拉一次 getVipBarListStat，之后由 6210/6211 推送更新
+    try {
+      webScoketUtils?.sendMessage(buildVipStatRequest());
+    } catch (e) {
+      CoreLog.error(e);
+    }
+  }
+
+  /// 构建虎牙贵宾数 WUP 请求（liveui / getVipBarListStat）。
+  List<int> buildVipStatRequest() {
+    final reqStruct = _HyVipListStatReq()
+      ..tUserId.lUid = danmakuArgs.uid
+      ..tUserId.sHuYaUA = 'webh5&1.0.0&websocket'
+      ..lPid = danmakuArgs.uid;
+    final reqOs = TarsOutputStream();
+    reqOs.writeTarsStruct(reqStruct, 0);
+    final sBufferOs = TarsOutputStream();
+    sBufferOs.writeMap(<String, Uint8List>{'tReq': reqOs.toUint8List()}, 0);
+    final packet = TarsOutputStream();
+    packet.writeInt(3, 1);
+    packet.writeInt(0, 2);
+    packet.writeInt(0, 3);
+    packet.writeInt(0, 4);
+    packet.writeString('liveui', 5);
+    packet.writeString('getVipBarListStat', 6);
+    packet.writeUint8List(sBufferOs.toUint8List(), 7);
+    packet.writeInt(3000, 8);
+    packet.writeMap(<String, String>{}, 9);
+    packet.writeMap(<String, String>{}, 10);
+    final pb = packet.toUint8List();
+    final lp = ByteData(4)..setUint32(0, pb.length + 4, Endian.big);
+    final frame = BytesBuilder()..add(lp.buffer.asUint8List())..add(pb);
+    final cmd = TarsOutputStream();
+    cmd.writeInt(3, 0);
+    cmd.writeUint8List(frame.toBytes(), 1);
+    return cmd.toUint8List();
   }
 
   List<int> getJoinData(int uid) {
@@ -204,10 +240,15 @@ class HuyaDanmaku implements LiveDanmaku {
           unawaited(_decodePush(item.uri, item.msg, messageId: item.messageId));
         }
       } else if (type == 4) {
-        // EWSCmd_WupRsp：WUP 响应（当前仅礼物目录 getPropsList）
+        // EWSCmd_WupRsp：按函数名分发（礼物目录 getPropsList / 贵宾数）
         final vData = stream.read(Uint8List, 1, false) as Uint8List?;
         if (vData != null && vData.isNotEmpty) {
-          HuyaGiftCatalog.instance.handleWupResponse(vData);
+          final funcName = _readWupFuncName(vData);
+          if (funcName == 'getVipBarListStat' || funcName == 'getVipBarList') {
+            _handleVipWupResponse(vData, funcName);
+          } else {
+            HuyaGiftCatalog.instance.handleWupResponse(vData);
+          }
         }
       }
     } catch (e) {
@@ -306,7 +347,103 @@ class HuyaDanmaku implements LiveDanmaku {
       } catch (e) {
         CoreLog.error('Failed to parse huya gift message: $e');
       }
+    } else if (uri == 6210) {
+      // 贵宾榜变化推送（VipBarListRsp）：iTotal@3 / lPid@7 / iTotalNum@10
+      try {
+        final s = TarsInputStream(Uint8List.fromList(payload));
+        final head = HeadData();
+        s.readHead(head);
+        if (head.type == TarsStructType.STRUCT_BEGIN.index) {
+          final iTotal = (s.read(0, 3, false) as num?)?.toInt() ?? 0;
+          final lPid = (s.read(0, 7, false) as num?)?.toInt() ?? 0;
+          final iTotalNum = (s.read(0, 10, false) as num?)?.toInt() ?? 0;
+          if (lPid == 0 || lPid == danmakuArgs.uid) {
+            _emitVipCount(iTotalNum > 0 ? iTotalNum : iTotal);
+          }
+        }
+      } catch (_) {}
+    } else if (uri == 6211) {
+      // 贵宾数轻量统计推送（VipListStatRsp）：lPid@0 / iTotal@1 / iTotalNum@2
+      try {
+        final s = TarsInputStream(Uint8List.fromList(payload));
+        final lPid = (s.read(0, 0, false) as num?)?.toInt() ?? 0;
+        final iTotal = (s.read(0, 1, false) as num?)?.toInt() ?? 0;
+        final iTotalNum = (s.read(0, 2, false) as num?)?.toInt() ?? 0;
+        if (lPid == 0 || lPid == danmakuArgs.uid) {
+          _emitVipCount(iTotalNum > 0 ? iTotalNum : iTotal);
+        }
+      } catch (_) {}
     }
+  }
+
+  void _emitVipCount(int count) {
+    if (count < 0) return;
+    onMessage?.call(
+      LiveMessage(
+        type: LiveMessageType.online,
+        userName: '',
+        message: '',
+        color: LiveMessageColor.white,
+        data: LiveVipCount(value: count),
+      ),
+    );
+  }
+
+  static String _readWupFuncName(Uint8List vData) {
+    try {
+      if (vData.length <= 4) return '';
+      final length = ByteData.sublistView(vData).getUint32(0);
+      final end = (4 + length <= vData.length) ? 4 + length : vData.length;
+      final packet = TarsInputStream(vData.sublist(4, end));
+      return packet.read('', 6, false)?.toString() ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  void _handleVipWupResponse(Uint8List vData, String funcName) {
+    try {
+      final length = ByteData.sublistView(vData).getUint32(0);
+      final end = (4 + length <= vData.length) ? 4 + length : vData.length;
+      final packet = TarsInputStream(vData.sublist(4, end));
+      final sBuffer = packet.read(Uint8List, 7, false) as Uint8List?;
+      if (sBuffer == null || sBuffer.isEmpty) return;
+      final rspBytes = _readTarsMapBytes(TarsInputStream(sBuffer), 'tRsp');
+      if (rspBytes == null || rspBytes.isEmpty) return;
+      final s = TarsInputStream(rspBytes);
+      final head = HeadData();
+      s.readHead(head);
+      if (head.type != TarsStructType.STRUCT_BEGIN.index) return;
+      if (funcName == 'getVipBarListStat') {
+        final lPid = (s.read(0, 0, false) as num?)?.toInt() ?? 0;
+        final iTotal = (s.read(0, 1, false) as num?)?.toInt() ?? 0;
+        final iTotalNum = (s.read(0, 2, false) as num?)?.toInt() ?? 0;
+        if (lPid != 0 && lPid != danmakuArgs.uid) return;
+        _emitVipCount(iTotalNum > 0 ? iTotalNum : iTotal);
+      } else {
+        final iTotal = (s.read(0, 3, false) as num?)?.toInt() ?? 0;
+        final lPid = (s.read(0, 7, false) as num?)?.toInt() ?? 0;
+        final iTotalNum = (s.read(0, 10, false) as num?)?.toInt() ?? 0;
+        if (lPid != 0 && lPid != danmakuArgs.uid) return;
+        _emitVipCount(iTotalNum > 0 ? iTotalNum : iTotal);
+      }
+    } catch (e) {
+      CoreLog.error('Failed to parse huya vip count: $e');
+    }
+  }
+
+  static Uint8List? _readTarsMapBytes(TarsInputStream stream, String key) {
+    final head = HeadData();
+    if (!stream.skipToTag(0)) return null;
+    stream.readHead(head);
+    if (head.type != TarsStructType.MAP.index) return null;
+    final size = stream.readInt(0, true);
+    for (var i = 0; i < size; i++) {
+      final k = stream.read('', 0, true)?.toString() ?? '';
+      final v = stream.read(Uint8List, 1, false) as Uint8List?;
+      if (k == key) return v;
+    }
+    return null;
   }
 
   // ---------------------------------------------------------------------------
@@ -700,6 +837,53 @@ class HuyaSendItemSubBroadcastPacket extends TarsStruct {
       ..sPropsName = sPropsName
       ..lPayTotal = lPayTotal;
   }
+
+  @override
+  void displayAsString(StringBuffer sb, int level) {}
+}
+
+
+class _HyUserId extends TarsStruct {
+  int lUid = 0;
+  String sGuid = '';
+  String sToken = '';
+  String sHuYaUA = '';
+  String sCookie = '';
+
+  @override
+  void writeTo(TarsOutputStream outputStream) {
+    outputStream.write(lUid, 0);
+    outputStream.write(sGuid, 1);
+    outputStream.write(sToken, 2);
+    outputStream.write(sHuYaUA, 3);
+    outputStream.write(sCookie, 4);
+  }
+
+  @override
+  void readFrom(TarsInputStream inputStream) {}
+
+  @override
+  Object deepCopy() => _HyUserId();
+
+  @override
+  void displayAsString(StringBuffer sb, int level) {}
+}
+
+class _HyVipListStatReq extends TarsStruct {
+  final _HyUserId tUserId = _HyUserId();
+  int lPid = 0;
+
+  @override
+  void writeTo(TarsOutputStream outputStream) {
+    outputStream.writeTarsStruct(tUserId, 0);
+    outputStream.write(lPid, 1);
+  }
+
+  @override
+  void readFrom(TarsInputStream inputStream) {}
+
+  @override
+  Object deepCopy() => _HyVipListStatReq();
 
   @override
   void displayAsString(StringBuffer sb, int level) {}

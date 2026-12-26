@@ -110,10 +110,18 @@ class _HomePageState extends State<HomePage> with AutomaticKeepAliveClientMixin 
     _lastTappedMenuIndex = index;
     _lastTappedAt = now;
 
+    // 重新点「关注」页签（本来就在这一页）：数据超过阈值没刷过就刷新一次，
+    // 对齐 wzgrx 的「重新进入关注页即刷新」；双击仍然是无条件刷新。
+    final bool reselected = index == _selectedIndex;
+
     if (mounted) {
       setState(() => _selectedIndex = index);
     }
     favoriteController.tabBottomIndex.value = index;
+
+    if (reselected && index == HomeMenu.favorites.index) {
+      favoriteController.refreshIfStale();
+    }
 
     if (isDoubleTap) {
       _refreshMenuAt(index);

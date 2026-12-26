@@ -1,17 +1,17 @@
 # Focus Live（专注直播）交接文档
 
-> 更新：2026-12-25。新对话请先通读本文。
+> 更新：2026-12-26。新对话请先通读本文。
 > 旧文档（`docs/` 下的 `README.md`、`BUILD_AND_RELEASE.md`、`PLATFORM_COMPATIBILITY.md`、`PERFORMANCE.md`、`TV_MODE_PLAN.md`、`WEBDAV.md` 等上游/历史文档）已于本次清理删除；本文是唯一交接文档，已吸收仍有效的关键信息。
 
 ## 0. 一句话现状
 
 - 仓库：`E:/codex/pure_live`，分支 **`custom`**，远端 **`superxyline/focuslive`**（Gitee remote `gitee`、GitHub remote **`github-ssh`**）
-- 当前 HEAD：`8a51bf39f`（`v2.8.4` 之后的文档提交）；最新 tag **`v2.8.4`**（`4cc94afe7`，已发 GitHub + Gitee）
-- 版本：`pubspec.yaml` = **`2.8.4+6056`**；下一版应为 **`2.8.5+6057`**
+- 当前 HEAD：`c8575880e`（重写本交接文档的提交）；最新 tag **`v2.8.4`**（`4cc94afe7`，已发 GitHub + Gitee）
+- 版本：`pubspec.yaml` = **`2.8.5+6057`**（2026-12-26 发版，流程见第 4 节）；下一版应为 **`2.8.6+6058`**
 - App 显示名 **专注直播 / Focus Live**；Android 包名 **`com.superxyline.purelive`**（不改）；Dart 包名 `pure_live`（不改）
 - 平台：B站 / 斗鱼 / 虎牙 / 抖音 / 快手；一套 APK 三套 UI（手机 / 平板 / 电视）
 - 服务端 `nas/`：Node/Fastify + Vue3，**1.0.2** 已挂在 v2.8.2 Release（三端只随大功能更新）
-- **工作区有 14 个未提交文件 = 4 项已实现、已装手机验证、但尚未发正式版的功能**（见第 2 节），下一版 v2.8.5 带走
+- **v2.8.5 于 2026-12-26 发版**，带走第 2 节 8 项改动：2.1–2.4 手机实测通过；2.8 音量增强修复平板实测通过；**2.5 音量键同步 / 2.6 刷新提速 / 2.7 卡片动画只过了 `flutter analyze lib/`（零 error，61 条存量 warning/info），平板装了含改动的包但没有专门回归**
 
 ## 1. 版本历史
 
@@ -27,16 +27,20 @@
 - **v2.8.3 / v2.8.4 只有 3 个 APK**（服务端无改动）。
 - v2.8.4 更新日志完整版在根目录 `RELEASE_NOTES.md` 顶部；README 也有【v2.8.4】条目与「更新记录」章节。
 
-## 2. 未发版功能（工作区未提交，14 个文件，计划进 v2.8.5）
+## 2. 未发版功能（工作区未提交，计划进 v2.8.5）
 
-`git status --short` 当前 14 个 M 文件，对应下面 4 项功能（无新增文件；`lib/core/interface/live_site.dart` 也会显示 M，但只有 CRLF 行尾标记、`git diff` 为空，无实质改动）：
+`git status --short` 是一批 M 文件 + 1 个新增文件，对应下面 7 项功能（`lib/core/interface/live_site.dart` 之前只有 CRLF 行尾标记，12-26 起有实质改动）：
 
 ```
 assets/translations/{en,zh}.json        lib/core/danmaku/{douyu,huya}_danmaku.dart
-lib/common/models/{live_message,live_room}.dart   lib/core/site/bilibili_site.dart
+lib/common/models/{live_message,live_room}.dart   lib/core/site/{bilibili,douyu,huya}_site.dart
 lib/common/widgets/room_card.dart       lib/modules/favorite/favorite_page.dart
-lib/modules/home/widgets/liquid_glass_bar.dart    lib/modules/live_play/controllers/live_play_controller.dart
-lib/modules/live_play/widgets/{live_play_page,live_room_info_page}.dart   lib/tv/pages/tv_play_page.dart
+lib/core/interface/live_site.dart       lib/modules/favorite/favorite_rooms_refresher.dart（新增）
+lib/modules/home/home_page.dart         lib/modules/home/widgets/liquid_glass_bar.dart
+lib/modules/favorite/{favorite_controller,room_grid_view}.dart
+lib/modules/live_play/controllers/live_play_controller.dart
+lib/modules/live_play/widgets/{live_play_page,live_room_info_page}.dart
+lib/modules/live_play/widgets/video_player/video_controller.dart   lib/tv/pages/{tv_play_page,tv_home_page}.dart
 ```
 
 ### 2.1 五平台贵宾 / 舰长 / 在线观众数（手机实测通过）
@@ -74,7 +78,59 @@ lib/modules/live_play/widgets/{live_play_page,live_room_info_page}.dart   lib/tv
 - 修复：`liquid_glass_bar.dart` `RenderLiquidGlass.paint` 磨砂分支改用 `context.pushClipPath` 把 BackdropFilter 输出裁成胶囊 RRect（新增 `_clip` LayerHandle 复用并在 `dispose` 释放）；shader 路径保持 `inflate(_margin)` 矩形 clip（shader 自己按胶囊 SDF 输出 alpha）。
 - 验证：手机（小米 houji 23127PN0CC）装 arm64 release 截图确认圆角外恢复清晰卡片。支持 shader 的设备路径未验证。
 
-### 2.5 已回退 / 已评估未动代码
+### 2.5 移动端软件音量与音量键同步（12-26 新增，只过了 analyze，未装机）
+
+用户反馈「软件音量和手机按键音量不同步」。`video_controller.dart` 的音量回调整体重写：
+
+- **根因**：旧回调用「与 `currentVolume` 相差 < 0.01 就当回声忽略」的固定阈值——系统音量是按档位取整的，档位细的设备（蓝牙绝对音量等）音量键一下的变化比阈值还小，被整个吞掉，App 音量不动、下次设置又把系统值拉回去；手势给的连续值（52%）与系统实际档位（53.3%）不一致；开音量增强时 150% 按一下音量减直接掉到 93%（内核增益归 1）。
+- **现在**：移动端软件音量 = `_systemVolume`（系统层）× `_kernelGain`（内核增益）。回声按「App 刚设置过 + 500ms 时间窗」判定（增益段还校验回声在最大档），回声只做档位校正；音量键 / 系统面板调整走 `_handleSystemVolumeAdjusted`，保住增益比例（150% → 140%），并弹播放器自己的音量提示（系统面板已被 `showSystemUI=false` 屏蔽）。
+- **进房采纳按键值**：离开播放页时记下系统音量（静态 `_systemVolumeAtLastExit`），下次进房若发现系统音量变了（用户在列表页用音量键调过），沿用新值并写回房间记忆，不再被记忆音量 / 默认音量覆盖。全局静音时不采纳。
+- 插件从第二个房间起不会重新发初始值，所以注册监听后 200ms 回读一次系统音量做校正（`_syncSystemVolumeLater`）。
+- 涉及插件 `volume_controller` 3.7.1：`setVolume` 按 `round(v × max)` 取整档位，监听靠 `VOLUME_CHANGED_ACTION` 广播 + ContentObserver，App 自己的设置也会收到回调。
+- 🔴 待真机验证：音量键按下 App 音量提示是否跟随、是否与系统音量面板重复出现；蓝牙耳机；开关音量增强；进房时按键值采纳是否符合预期。
+
+### 2.6 已开播状态刷新提速（12-26 新增，只过了 analyze，未装机）
+
+用户反馈「已开播状态刷新还是慢」。调研结论（子代理通读上游 liuchuancong/pure_live、wzgrx/PureLive、dart_simple_live 上游与 sunset-L fork、PiliPlus + GitHub）：**只有 wzgrx 用了批量接口**，没有任何项目用推送或优先级排序；上游 / wzgrx 回前台门槛 15s、失败房间 5 分钟冷却、重新进关注页即刷新；Simple Live 按平台交错排队。落地：
+
+| 改动 | 位置 |
+|---|---|
+| **B站批量**：`POST room/v1/Room/get_status_info_by_uids`，JSON 体 `{"uids":[…]}`（表单 / 查询串形式都返回 invalid params），≤100 个房间 1 个请求，带回状态 / 标题 / 封面 / 头像 / 人气 / 开播时间 / 分区。本地没存 `userId` 的旧收藏走单房间详情，那条路会补上 `userId`。实测 9 个房间 0.13s（逐房间是每房 2 个请求） | `BiliBiliSite.getRoomDetailsBatch`、`_roomFromStatusInfo` |
+| **斗鱼批量**：`GET wgapi/live/webbackends/hoverRoomInfo?rids=a,b,c`，≤20 个房间 1 个请求。接口不带 `videoLoop` / 头像 / 开播时间 / 分区，**只采信 `showStatus=2`（未开播）的行**；开播（1）/ 状态不明（0）/ 轮播录播 / 外部直播的行逐房间走 betard（wzgrx 实测过批量标开播、详情是轮播的房间） | `DouyuSite.getRoomDetailsBatch`、`_offlineRoomFromHover` |
+| **批量接口能力接口** `BatchRoomSite`：不并进 `LiveSite`（各站点是 `implements LiveSite`，往基类加成员每个站点都得补） | `lib/core/interface/live_site.dart` |
+| **共用刷新器** `FavoriteRoomsRefresher`：批量通道 + 并发池并行，批量失败 / 未覆盖的落回并发池；并发池按平台交错排队；失败房间 5 分钟冷却（手动下拉 / 双击页签不受冷却）；流式产出，本地字段（备注 / 标签 / 开播时间兜底）在刷新器里统一保留。手机 `FavoriteController._refreshRooms` 与电视 `tv_home_page._refreshFavoriteDetails` 都改为消费这个流（电视原先用快照整体覆盖写回，现改为合并进最新收藏） | `lib/modules/favorite/favorite_rooms_refresher.dart` |
+| **触发时机**：回前台门槛 60s → **15s** + 450ms 防抖；**重新点「关注」页签**（本来就在这一页）数据超过 15s 没刷过就刷新一次（双击仍无条件刷新）；定时刷新也走同一入口 | `FavoriteController.refreshIfStale`、`home_page.dart onDestinationSelected` |
+| **虎牙防缓存**：`profileRoom` 加 `_=<毫秒时间戳>` + `Cache-Control/Pragma: no-cache`（边缘节点约 30 秒公共缓存，wzgrx 同款） | `huya_site.dart getRoomDetail` |
+| **无变化不重建**：刷新 flush 时当前筛选结果与上次是同一批对象就跳过 `assignAll` | `applyLocalFilter(skipIfUnchanged: true)` |
+
+- 请求量对比（B站 60 + 斗鱼 40、其中斗鱼 8 个在播）：旧 = 60×2 + 40 = 160 个请求；新 = 1 + 2 + 8 = 11 个。
+- 🔴 待真机验证：B站批量在有登录 Cookie 下是否稳定；斗鱼只认未开播行后「开播」是否仍及时；虎牙 / 抖音 / 快手房间仍逐个刷新的总耗时；电视端刷新后列表正常。
+- 未做（可选）：虎牙 / 抖音 / 快手没有批量接口；`getRoomBaseInfo?req_biz=web_room_componet&room_ids=` 是文档里的另一个 B站批量接口，实测返回 -400 未采用。
+
+### 2.7 关注页卡片出入场动画（12-26 新增，只过了 analyze，未装机）
+
+用户反馈「更新直播间状态时首页的直播间卡片会突兀出现或消失」。
+
+- 只对**数据更新**带来的增删做动画（开播 / 下播、关注 / 取消关注）；切页签、换筛选换出来的是另一批卡片，硬切不动画。冷启动、切回页面重建也不动画。
+- **出现**：在自己格子里淡入 + 从 92% 轻微放大，220ms；**消失**：按消失前的下标放回原位淡出缩小，180ms 后其余卡片归位。不动布局；动画结束后包装层直接返回卡片本身，不留图层 / ticker；系统「移除动画」开启时跳过。
+- 控制器侧：`applyLocalFilter(animated: true)` 时计算增删并发布 `FavoriteListChange`（revision / 发布时间 / inserted / removed{房间, 原下标}）；筛选 / 排序切换传 false。刷新收尾的重算传 `publishChange: false`，避免覆盖掉刚发布的带增删信息的那条。
+- 组件侧：`RoomGridView` 改为 StatefulWidget，消费变化记录（`_applyChange`）、维护淡出集合 `_leaving` 与淡入集合 `_enteringKeys`（1 秒后清空，滚出缓存区再滚回来不重复淡入），`_RoomCardTransition`（`TickerProviderStateMixin`，入场离场各建一个 controller）做实际的淡入淡出。
+- 🔴 待真机验证：开播 / 下播时动画观感；多列网格下消失卡片的原位归位；快速连续刷新；平板 / 电视（电视用 `TvRoomCard`，未改）。
+
+### 2.8 音量增强（内核增益）在安卓 / 电视端不生效修复（12-26，平板实测通过）
+
+用户反馈「内核增益音量功能不生效」，授权用平板自动调试。
+
+- **根因**：`MediaKitAdapter.setVolume` 对 >100% 的音量走 `af=…,alimiter=…`（放大 + 0dBFS 限幅），但安卓 / 电视打包的 libmpv（`Predidit/libmpv-android-video-build` **v1.2.7**，mpv v0.41.0-110 / FFmpeg n7.1.3）音频滤镜只编进了 `abuffer / abuffersink / anull / aresample / equalizer / pan / volume`——**没有 `alimiter`，也没有 `loudnorm`**（最新 v1.3.2 同样没有）。media_kit 的 `NativePlayer.setProperty` 不检查 mpv 返回码，滤镜链被拒绝时无声无息：**v2.8.0 ~ v2.8.4 的「音量增强」在安卓 / 电视端从未生效**，「音量均衡」（loudnorm）同理是空操作。
+- **修法**（`lib/player/adapters/media_kit_adapter.dart`）：
+  - `_syncAf` 写入 `af` 后 `getProperty('af')` 读回核对，缺滤镜时每个滤镜只警告一次（`[MediaKit] 当前播放内核不含 alimiter 滤镜，音量增强限幅 在此平台不可用或已降级`），并记录 `_limiterAvailable`；
+  - 没有 alimiter 时 `setVolume` 改走 `_setNativeBoostVolume`：mpv 自带软件音量——`volume` 属性本身允许 >100（增益同为 (volume/100)³），上限受 `volume-max` 限制（默认 130），先把 `volume-max` 抬到 `max(target, 200)` 再设 `volume` 并读回确认；读回不符且上限抬过则按默认值重抬一次（自愈）；进入增益段时记一行 `[MediaKit] native boost volume=… of volume-max=…`；
+  - 带 alimiter 的内核（桌面端）仍走限幅路径；回落到 ≤100% 走原 `_player.setVolume`。
+- **取舍**：该内核没有限幅器 / 软削波滤镜，>100% 超出 0dBFS 的部分在输出级硬削波——响度确实变大，高增益下大响度内容会失真（200% ≈ +18dB）。要「不破音的放大」只能换带完整 FFmpeg 滤镜的 libmpv（或自编译内核加入 alimiter / loudnorm）。
+- **验证**（平板，12-26）：logcat 先出 alimiter 缺失警告，随后 `native boost volume=100.5 → 116.7 → 131.9 → 200.0 of volume-max=200.0`，读回值 = 目标值；App 音量 HUD 显示 132%（橙色增益段）；用户实测响度增大。
+- **排查方法备忘**：从 maven 下载 `default-arm64-v8a.jar` 解包 `libmpv.so`，扫描字节串里的滤镜名即可判断内核编了哪些 `af`（`softclip` 字符串是 libplacebo 的色域映射，与音频无关）；平板 `tinycap` 等 HAL 录音工具对 adb shell 用户不可用（不在 audio 组）。
+
+### 2.9 已回退 / 已评估未动代码
 
 - 设置页过渡方向：曾把 `RoutePath.kSettings` 改为 `Transition.leftToRightWithFade`（从左向右滑入），用户反馈不好看 → **已回退**（`app_pages.dart` 无差异），回到全局 `Transition.native`。
 - **UI 轻快化（PiliPlus 风格）评估**（12-24，只评估未动代码）：克隆 `E:/codex/_research/piliplus`（proItheus/PiliPlus，Flutter 3.47.8 + `material_ui`，GPL-3.0，1357 dart 文件 / 45 万行）。
@@ -141,6 +197,9 @@ lib/modules/live_play/widgets/{live_play_page,live_room_info_page}.dart   lib/tv
 | 房间卡片 / 置顶图钉 / 开播时长角标 | `lib/common/widgets/room_card.dart`（`PinBadge`、`LiveDurationBadge`） |
 | 平台主题色 | `lib/common/widgets/platform_accent.dart` |
 | 关注页（四状态标签/站点标签/隐藏空站点） | `lib/modules/favorite/favorite_page.dart`、`favorite_controller.dart` |
+| 关注刷新（批量通道 + 并发池，手机/电视共用） | `lib/modules/favorite/favorite_rooms_refresher.dart`；批量接口能力 `BatchRoomSite`（`lib/core/interface/live_site.dart`），B站 / 斗鱼实现分别在各自 site 的 `getRoomDetailsBatch` |
+| 关注卡片出入场动画 | `lib/modules/favorite/room_grid_view.dart`（`_RoomCardTransition`、`_applyChange`）、`FavoriteListChange`（`favorite_controller.dart`） |
+| 移动端音量同步（软件音量 = 系统音量 × 内核增益） | `lib/modules/live_play/widgets/video_player/video_controller.dart`（`_handleSystemVolumeChanged` / `_Echo` / `_Adjusted`、`_resolveEntryVolume`） |
 | 关注刷新并发池 | `lib/modules/favorite/favorite_controller.dart`、`lib/tv/pages/tv_home_page.dart` |
 | 首页（手机底栏/平板侧栏/液态玻璃） | `lib/modules/home/{mobile_view,tablet_view}.dart`、`widgets/liquid_glass_bar.dart`（shader `shaders/liquid_glass.frag`） |
 | 播放页 / 播放器控制 | `lib/modules/live_play/widgets/live_play_page.dart`、`video_player/video_controller.dart`、`video_controller_panel.dart` |
@@ -159,6 +218,7 @@ lib/modules/live_play/widgets/{live_play_page,live_room_info_page}.dart   lib/tv
 | 虎牙 / 快手 / 抖音取流 | `lib/core/site/{huya,kuaishou,douyin}_site.dart` |
 | 抖音搜索（a_bogus 移植） | `lib/core/site/douyin/douyin_search.dart`、`douyin_search_sign.dart`（与 simple_live fork 同源，APACHE-2.0） |
 | 播放内核 | `lib/player/adapters/media_kit_adapter.dart`（截图 `capturePng` / 灰度 `captureGrayFrame`） |
+| 音量增强 / 音量均衡下发（af 读回核对 + mpv 软件音量兜底） | `lib/player/adapters/media_kit_adapter.dart`（`setVolume` / `_syncAf` / `_setNativeBoostVolume`） |
 | TV 播放页（弹幕零重叠/去重/信息卡） | `lib/tv/pages/tv_play_page.dart`（`_pickLane` / `_onMessages`） |
 | TV 设置页 / 主页 | `lib/tv/pages/tv_settings_page.dart`、`tv_home_page.dart` |
 | 更新检查与弹窗 | `lib/common/utils/update_checker.dart`、`lib/common/widgets/update_available_dialog.dart` |
@@ -169,7 +229,8 @@ lib/modules/live_play/widgets/{live_play_page,live_room_info_page}.dart   lib/tv
 ## 8. 已知限制 / 待验证 / 待办
 
 ### 待实机回归（下一包）
-- **未发版 4 项**：平板/电视装含 v2.8.5 改动的包回归（图钉、四标签宽屏不变、TV 信息卡贵宾数、液态玻璃竖栏）；抖音/快手回退在线观众；超大字体的四标签显示；支持 shader 设备的玻璃路径
+- **12-26 新增三项（未构建未装机，优先）**：音量键同步（2.5）、已开播刷新（2.6）、卡片出入场动画（2.7）——各自的待验证点见对应小节
+- **未发版前 4 项**：平板/电视装含 v2.8.5 改动的包回归（图钉、四标签宽屏不变、TV 信息卡贵宾数、液态玻璃竖栏）；抖音/快手回退在线观众；超大字体的四标签显示；支持 shader 设备的玻璃路径
 - **v2.8.4 遗留**：电视端完整回归（贵宾数/图钉/玻璃/弹幕表情）；手机/平板液态玻璃按压缩放、自动换台真实关播场景
 - **v2.8.2 / v2.8.3 遗留**：关注列表下播是否及时消失、整体刷新速度、直播间关弹幕后再开、B站游客原画能否播/能播多久、TV 弹幕零重叠视觉、更新弹窗「忽略此版本」真机持久化
 
@@ -181,7 +242,7 @@ lib/modules/live_play/widgets/{live_play_page,live_room_info_page}.dart   lib/tv
 ### 明确不做 / 已否决
 - 主播开播提醒（用户明确不做；通知基建有三缺口：Android 13+ 权限、`cancelAll` 误伤、点击回调）
 - Rust 重写（12-20 评估：不全量重写；Flutter UI + `flutter_rust_bridge` 纯函数内核运行效率≈无提升，仅服务端共用核心才划算；未动代码）
-- 全量引入 `material_ui` 迁移（评估结论：不推荐，见 2.5）
+- 全量引入 `material_ui` 迁移（评估结论：不推荐，见 2.8）
 
 ### 安全
 - 旧交接文档（已删、从未入库）里出现过明文 Gitee token，若该 token 仍有效建议吊销重置；仓库/文档里不要再写任何 token
@@ -198,9 +259,10 @@ lib/modules/live_play/widgets/{live_play_page,live_room_info_page}.dart   lib/tv
 
 ## 9. 下一对话建议
 
-1. **发 v2.8.5**（带上工作区 4 项未发版功能）：升 `2.8.5+6057`、补 `RELEASE_NOTES.md` / `README.md`、`flutter analyze lib/`、构建三架构 APK、commit + tag + 双远端推送、复制 `_release_284/` → `_release_285/` 发版
-2. 装机回归：平板、电视装新包（电视需先重开网络调试）；重点 TV 信息卡贵宾数、平板图钉/四标签宽屏不变、抖音/快手在线观众、玻璃竖栏
-3. 可选：UI 轻快化方案 A（改全局 token 看观感，1–2 天）
+1. **先构建装机验证 12-26 新增三项**（音量键同步 / 已开播刷新 / 卡片动画，见 2.5–2.7）：手机装 arm64 测试包，重点看音量键按下 App 音量提示是否跟随、B站 + 斗鱼关注列表刷新是否明显变快、开播 / 下播时卡片动画观感；再上平板、电视
+2. **发 v2.8.5**（带上工作区 7 项未发版功能）：升 `2.8.5+6057`、补 `RELEASE_NOTES.md` / `README.md`、`flutter analyze lib/`、构建三架构 APK、commit + tag + 双远端推送、复制 `_release_284/` → `_release_285/` 发版
+3. 装机回归：平板、电视装新包（电视需先重开网络调试）；重点 TV 信息卡贵宾数、平板图钉/四标签宽屏不变、抖音/快手在线观众、玻璃竖栏
+4. 可选：UI 轻快化方案 A（改全局 token 看观感，1–2 天）；关注页「可见时定时保活刷新」（未做，担心对虎牙 / 抖音 / 快手逐房间请求的频率）
 
 ## 10. 协作约定
 

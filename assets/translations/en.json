@@ -1113,5 +1113,8 @@
   "super_chat_platform_theme_hint": "Use the platform gradient; off = keep the colors supplied by the platform",
   "screenshot_saved_gallery": "Screenshot saved to Gallery (Pictures/FocusLive)",
   "room_playback_timer_stopped": "Sleep timer cancelled",
-  "room_playback_timer_tap_to_stop": "Tap to cancel timer"
+  "room_playback_timer_tap_to_stop": "Tap to cancel timer",
+  "room_info_vip_guest": "Guests",
+  "room_info_vip_guard": "Captains",
+  "room_info_vip_online": "Viewers"
 }

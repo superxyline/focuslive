@@ -424,18 +424,34 @@ class VideoController with ChangeNotifier {
     _volumeController = volumeController;
     volumeController.showSystemUI = false;
 
-    final targetVolume = room.getSavedVolume();
-    currentVolume.value = targetVolume;
+    currentVolume.value = room.getSavedVolume();
     // 恢复房间音量期间屏蔽系统音量回调：此前先注册监听（fetchInitialVolume
     // 会立刻回传「上一个房间/系统的当前音量」），异步回调会把旧音量写进
     // 新房间的记忆，导致按直播间记忆音量失效。这里先恢复再注册监听。
     _restoringVolume = true;
     try {
-      final systemTarget = targetVolume.clamp(0.0, 1.0).toDouble();
       final currentSystem = await volumeController.getVolume();
       if (_isDisposed) return;
-      if ((currentSystem - systemTarget).abs() > 0.005) {
+      final targetVolume = _resolveEntryVolume(currentSystem);
+      currentVolume.value = targetVolume;
+      // 软件音量 = 系统音量 × 内核增益：先把两层拆开记下，随后的回声 / 音量键
+      // 回调才能按正确的增益比例换算。
+      _kernelGain = math.max(1.0, targetVolume);
+      final systemTarget = targetVolume.clamp(0.0, 1.0).toDouble();
+      _lastSystemTarget = systemTarget;
+      if (_adoptedSystemVolume) {
+        // 系统音量已经是用户用音量键定好的值，不必再设；记忆同步成这个值
+        _systemVolume = currentSystem;
+        await room.saveCurrentVolume(targetVolume);
+      } else if ((currentSystem - systemTarget).abs() > 0.005) {
+        _systemVolume = systemTarget;
+        _markSystemVolumeSet();
         await volumeController.setVolume(systemTarget);
+        if (_isDisposed) return;
+        _markSystemVolumeSet();
+      } else {
+        // 系统音量已经是要的档位，不必再设：以系统当前值为准
+        _systemVolume = currentSystem;
       }
     } catch (e) {
       debugPrint('[Volume] restore room volume failed: $e');
@@ -444,6 +460,38 @@ class VideoController with ChangeNotifier {
     }
     if (_isDisposed) return;
     registerVolumeListener();
+    // 恢复房间音量的回声可能早于监听注册就发完了（插件从第二个房间起不会重新
+    // 发初始值），稍后回读一次系统音量，把 currentVolume 校正到系统实际档位。
+    unawaited(_syncSystemVolumeLater());
+  }
+
+  Future<void> _syncSystemVolumeLater() async {
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    final volumeController = _volumeController;
+    if (_isDisposed || volumeController == null) return;
+    double value;
+    try {
+      value = await volumeController.getVolume();
+    } catch (_) {
+      return;
+    }
+    _handleSystemVolumeChanged(value);
+  }
+
+  /// 上次离开播放页时的系统音量。再次进房时若发现系统音量已经不同（用户在
+  /// 列表页或别的 App 里用音量键调过），就沿用这个新值，不再被房间记忆 /
+  /// 默认音量覆盖回去——否则一进房音量就跳回旧值，表现为按键音量与软件音量对不上。
+  static double? _systemVolumeAtLastExit;
+  bool _adoptedSystemVolume = false;
+
+  double _resolveEntryVolume(double currentSystem) {
+    final saved = room.getSavedVolume();
+    final lastExit = _systemVolumeAtLastExit;
+    // 全局静音时记忆值为 0，此时不采纳系统音量，否则静音会被解除
+    _adoptedSystemVolume =
+        !SettingsService.to.vol.globalVolumeMute.v && lastExit != null && (currentSystem - lastExit).abs() > 0.005;
+    if (!_adoptedSystemVolume) return saved;
+    return (currentSystem * math.max(1.0, saved)).clamp(0.0, SettingsService.to.player.maxVolume).toDouble();
   }
 
   Future<void> _playVideo() async {
@@ -633,21 +681,93 @@ class VideoController with ChangeNotifier {
       state == BatteryState.charging || state == BatteryState.full;
 
   // 音量管理
+
+  /// 系统媒体音量最近一次已知值（0~1），即软件音量里的「系统那一层」。
+  double _systemVolume = 1.0;
+
+  /// 内核增益（≥1，音量增强开启后可 >1）。移动端软件音量 =
+  /// [_systemVolume] × [_kernelGain]：0~100% 落在系统音量上，超出 100% 的部分
+  /// 叠加在内核上。
+  double _kernelGain = 1.0;
+
+  /// App 最近一次请求设置的系统音量值。
+  double _lastSystemTarget = 1.0;
+
+  /// App 最近一次设置系统音量的时间：其后一小段时间内的回调视为这次设置的回声。
+  DateTime? _lastSystemSetAt;
+  static const Duration _systemSetEchoWindow = Duration(milliseconds: 500);
+
+  void _markSystemVolumeSet() => _lastSystemSetAt = DateTime.now();
+
+  /// 监听注册后插件会立刻回传一次当前音量（只用于校正），那一次不弹音量提示。
+  bool _awaitingInitialSystemVolume = false;
+
   void registerVolumeListener() {
     final volumeController = _volumeController;
     if (volumeController == null) return;
-    final volumeSub = volumeController.addListener((volume) async {
-      if (_isDisposed || _restoringVolume) return;
-      // App 自己设置系统音量产生的回调：currentVolume 已同步为目标值，忽略
-      final expectedSystem = currentVolume.value.clamp(0.0, 1.0);
-      if ((volume - expectedSystem).abs() < 0.01) return;
-      // 音量键/系统面板调整：临时静音解除，内核增益回到 1.0（响度由系统音量决定）
-      currentVolume.value = volume;
-      await _unmuteIfTempMuted();
-      await _playerManager.setVolume(1.0);
-      await room.saveCurrentVolume(volume);
-    }, fetchInitialVolume: false);
+    // fetchInitialVolume：恢复房间音量的回声可能早于监听注册而丢失，让插件
+    // 立刻回传一次当前系统音量，把 currentVolume 校正到系统实际档位。
+    _awaitingInitialSystemVolume = true;
+    final volumeSub = volumeController.addListener(_handleSystemVolumeChanged, fetchInitialVolume: true);
     _addSubscription(volumeSub);
+  }
+
+  void _handleSystemVolumeChanged(double volume) {
+    if (_isDisposed || _restoringVolume) return;
+    final initial = _awaitingInitialSystemVolume;
+    _awaitingInitialSystemVolume = false;
+    if (_isEchoOfOwnSet(volume)) {
+      _handleSystemVolumeEcho(volume);
+    } else {
+      _handleSystemVolumeAdjusted(volume, notify: !initial);
+    }
+  }
+
+  /// 回声判定不靠「与目标值相差多少」的固定阈值：系统音量是按档位取整的，
+  /// 档位细的设备（蓝牙绝对音量等）音量键一下的变化比阈值还小，会被整个
+  /// 吞掉——App 音量不动，下次设置又把系统值拉回去，表现为两边不同步。
+  bool _isEchoOfOwnSet(double volume) {
+    final lastSet = _lastSystemSetAt;
+    if (lastSet == null) return false;
+    if (DateTime.now().difference(lastSet) >= _systemSetEchoWindow) return false;
+    // 增益段 App 只会把系统音量设到最大档；回声若不在最大档，是音量键在改。
+    if (currentVolume.value > 1.0 && (volume - _lastSystemTarget).abs() > 0.0005) return false;
+    return true;
+  }
+
+  /// App 自己 setVolume 的回声：系统按档位取整后的真实值。无增益时把软件
+  /// 音量校正到该档位（手势给的 52% 在 15 档机型上实际是 53.3%，界面显示与
+  /// 系统实际音量保持一致）；有增益时系统音量恒在最大档，软件音量不动。
+  void _handleSystemVolumeEcho(double volume) {
+    _systemVolume = volume;
+    final current = currentVolume.value;
+    if (current > 1.0 || (volume - current).abs() < 0.0005) return;
+    currentVolume.value = volume;
+    unawaited(room.saveCurrentVolume(volume));
+  }
+
+  /// 音量键 / 系统面板 / 蓝牙设备调整了系统音量：软件音量按原增益比例跟随。
+  /// 保住比例后 150% 按一下音量减是 140%，而不是增益归 1 直接掉到 93%。
+  void _handleSystemVolumeAdjusted(double volume, {required bool notify}) {
+    final maxVolume = SettingsService.to.player.maxVolume;
+    // 系统音量为 0 时无从反推比例，沿用上一次的增益
+    final gain = _systemVolume > 0.001 ? math.max(1.0, currentVolume.value / _systemVolume) : _kernelGain;
+    _systemVolume = volume;
+    _kernelGain = math.max(1.0, gain);
+    final next = (volume * _kernelGain).clamp(0.0, maxVolume).toDouble();
+    if ((next - currentVolume.value).abs() < 0.0005) return;
+    currentVolume.value = next;
+    // 系统音量面板已被屏蔽（showSystemUI=false），用播放器自己的音量提示反馈
+    if (notify) updateVolumn(next);
+    unawaited(_followSystemVolume(next));
+  }
+
+  /// 系统音量变化后的收尾：解除临时静音，内核增益层回到 max(1, 软件音量)，
+  /// 并写入房间音量记忆（记的是系统实际档位）。
+  Future<void> _followSystemVolume(double volume) async {
+    await _unmuteIfTempMuted();
+    await _playerManager.setVolume(math.max(1.0, volume));
+    await room.saveCurrentVolume(volume);
   }
 
   /// 右上角一键静音：仅把播放器内核音量置 0（移动端内核音量恒为 1.0，
@@ -699,14 +819,21 @@ class VideoController with ChangeNotifier {
     // 上限跟随音量增强开关（默认 1.0，开启后 2.0）
     final maxVolume = SettingsService.to.player.maxVolume;
     final resolved = value.clamp(0.0, maxVolume).toDouble();
-    // 先同步 currentVolume：系统音量回调据此识别为 App 自身调整并忽略
+    // 先同步 currentVolume，音量提示 / 面板立即跟随
     currentVolume.value = resolved;
     if (PlatformHelper.isDesktop) {
       await _playerManager.setVolume(resolved);
     } else {
       // 移动端：系统媒体音量封顶 100%，超出部分叠加 mpv 内核增益（alimiter）；
       // 内核平时恒 1.0（响度基准交回系统音量），boost 时才真正 >1
-      await _volumeController?.setVolume(resolved.clamp(0.0, 1.0));
+      final systemTarget = resolved.clamp(0.0, 1.0).toDouble();
+      // 先记下两层的目标值：系统音量回调据此识别回声、保住增益比例
+      _systemVolume = systemTarget;
+      _kernelGain = math.max(1.0, resolved);
+      _lastSystemTarget = systemTarget;
+      _markSystemVolumeSet();
+      await _volumeController?.setVolume(systemTarget);
+      _markSystemVolumeSet();
       await _playerManager.setVolume(resolved > 1.0 ? resolved : 1.0);
     }
     await room.saveCurrentVolume(resolved);
@@ -1030,6 +1157,9 @@ class VideoController with ChangeNotifier {
     // 停止重力感应监听，离开直播间后不再受传感器影响
     _gravity.stop();
     _setStatus(PlayerStatus.disposed);
+
+    // 记下离开时的系统音量：下次进房若发现被音量键改过，就采纳用户调的新值
+    if (_volumeController != null) _systemVolumeAtLastExit = _systemVolume;
 
     // 清理资源
     _playerManager.detachVideoController(this);

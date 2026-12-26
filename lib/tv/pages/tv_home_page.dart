@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pure_live/common/index.dart';
 import 'package:pure_live/common/services/settings/favorite_room_controller.dart';
+import 'package:pure_live/modules/favorite/favorite_rooms_refresher.dart';
 
 import '../core/tv_back_guard.dart';
 import '../core/tv_theme.dart';
@@ -76,9 +77,8 @@ class _TvHomePageState extends State<TvHomePage> {
   bool _favoriteRefreshing = false;
 
   /// 并发池大小：遥控器上单轮刷新的房间数有限，12 个 worker 足够；
-  /// 详情请求已合并成单通道，不再有「状态 + 详情」两段。
+  /// 取数走 FavoriteRoomsRefresher（批量通道 + 并发池）。
   static const int _statusBatchSize = 12;
-  static const Duration _detailTimeout = Duration(seconds: 8);
 
   /// 关注页自动刷新间隔：遥控器上用户不会主动下拉，没有定时刷新的话
   /// 「已开播」列表会一直停在进首页那一刻的状态。
@@ -119,14 +119,12 @@ class _TvHomePageState extends State<TvHomePage> {
   List<LiveRoom> get _rooms => _onPopular ? _popularRooms : _sortedFavorite();
 
   // ---------------------------------------------------------------------------
-  // 数据：关注页刷新（拉详情，与手机端 _refreshRoomDetails 同口径）
+  // 数据：关注页刷新（取数与手机端共用 FavoriteRoomsRefresher）
   // ---------------------------------------------------------------------------
 
-  /// 关注页刷新：先跑一遍轻量的开播状态快通道把「谁在播」顶上来，再批量拉详情
-  /// （light=true，跳过弹幕发现等进房才需要的请求）补标题 / 封面 / 热度。
-  ///
-  /// 以前这里只拉详情：开播状态要等每个房间的详情请求回来才更新，关注一多
-  /// 「已开播」页签要等很久。手机端早就是「状态快通道 + 详情」两段式。
+  /// 关注页刷新：取数交给 [FavoriteRoomsRefresher]——支持批量接口的平台一次
+  /// 请求带回一批房间，其余房间进并发池逐个拉轻量详情（跳过弹幕发现等进房才
+  /// 需要的请求）。谁先回来谁先推给界面，收尾强制 flush。
   ///
   /// 失败语义与手机端一致：单房间请求失败 / 平台返回空对象时保留旧数据，
   /// 绝不因为一次接口抖动把房间判成下播。
@@ -140,62 +138,38 @@ class _TvHomePageState extends State<TvHomePage> {
     _favoriteRefreshing = true;
     if (mounted) setState(() {});
 
-    final persistedRooms = List<LiveRoom>.from(SettingsService.to.fav.favoriteRooms.v);
+    // 本轮结果（identityKey → 新房间），flush 时合并进【最新】的收藏列表。
+    // 拿快照整体覆盖写回会与并行的其它写入（置顶、标签、备注）互相回滚。
+    final updates = <String, LiveRoom>{};
     var dirty = false;
     var lastPush = DateTime.fromMillisecondsSinceEpoch(0);
     // 逐个房间回调 setState 会让大列表反复重排/重建：按 400ms 节流推给界面
-    // （原 800ms 在状态快通道下太慢，开播列表要等两轮才更新），收尾强制 flush。
     void flush({bool force = false}) {
       if (!dirty) return;
       if (!force && DateTime.now().difference(lastPush) < const Duration(milliseconds: 400)) return;
       dirty = false;
       lastPush = DateTime.now();
-      SettingsService.to.fav.favoriteRooms.v = List<LiveRoom>.from(persistedRooms);
+      final latest = List<LiveRoom>.from(SettingsService.to.fav.favoriteRooms.v);
+      var merged = false;
+      updates.forEach((key, updated) {
+        final idx = latest.indexWhere((e) => e.identityKey == key);
+        if (idx == -1) return;
+        latest[idx] = updated;
+        merged = true;
+      });
+      updates.clear();
+      if (!merged) return;
+      SettingsService.to.fav.favoriteRooms.v = latest;
       if (mounted) setState(() {});
     }
 
-    var next = 0;
-    Future<void> worker() async {
-      while (true) {
-        final i = next++;
-        if (i >= targets.length) return;
-        final room = targets[i];
-        final idx = persistedRooms.indexWhere((e) => e.hasSameIdentity(room));
-        if (idx == -1) continue;
-        final previous = persistedRooms[idx];
-
-        // 只发一次 light 详情请求：它本身已经带回开播状态，再单独打一轮
-        // getLiveStatus 是纯浪费（B站/虎牙/快手各多一次请求，斗鱼/抖音更是
-        // 直接重复了一次完整详情）。
-        final LiveRoom detail;
-        try {
-          detail = await Sites.of(room.platform!)
-              .liveSite
-              .getRoomDetail(roomId: room.roomId!, platform: room.platform!, light: true)
-              .timeout(_detailTimeout);
-        } catch (_) {
-          // 单个房间失败（超时/风控）保留旧数据，不影响其它房间
-          continue;
-        }
-        // 平台返回空对象（接口降级）时不落盘，避免把卡片清空
-        if (!detail.hasUsableCardData) continue;
-        // 本地字段（备注 / 标签）平台不认识，刷新时原样保留
-        detail.note = previous.note;
-        detail.tagIds = List<String>.from(previous.tagIds);
-        // 开播中的房间若本次没取到开播时间（多为接口被风控降级），保留上一次的值
-        if (detail.liveStartTime == null &&
-            detail.liveStatus == LiveStatus.live &&
-            previous.liveStartTime != null) {
-          detail.liveStartTime = previous.liveStartTime;
-        }
-        persistedRooms[idx] = detail;
+    final refresher = FavoriteRoomsRefresher(rooms: targets, concurrency: _statusBatchSize);
+    try {
+      await for (final detail in refresher.run()) {
+        updates[detail.identityKey] = detail;
         dirty = true;
         flush();
       }
-    }
-
-    try {
-      await Future.wait(List.generate(_statusBatchSize, (_) => worker()));
     } finally {
       dirty = true;
       flush(force: true);

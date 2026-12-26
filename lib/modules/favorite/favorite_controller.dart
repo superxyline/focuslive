@@ -5,6 +5,7 @@ import 'package:pure_live/plugins/event_bus.dart';
 import 'package:pure_live/modules/tags/live_tag.dart';
 import 'package:pure_live/modules/tags/tag_management_controller.dart';
 import 'package:pure_live/common/services/settings/refresh_config_controller.dart';
+import 'package:pure_live/modules/favorite/favorite_rooms_refresher.dart';
 
 class FavoriteController extends LocalReactivePageController<LiveRoom> with GetTickerProviderStateMixin {
   final TagManagementController tagController = Get.find<TagManagementController>();
@@ -122,7 +123,7 @@ class FavoriteController extends LocalReactivePageController<LiveRoom> with GetT
 
     tabController = TabController(length: 4, vsync: this);
 
-    debounce(SettingsService.to.fav.favoriteRooms, (_) => applyLocalFilter(), time: const Duration(milliseconds: 1000));
+    debounce(SettingsService.to.fav.favoriteRooms, (_) => applyLocalFilter(animated: true), time: const Duration(milliseconds: 1000));
 
     ever(selectedTagId, (_) => applyLocalFilter());
     ever(tabSiteIndex, (_) => applyLocalFilter());
@@ -181,26 +182,39 @@ class FavoriteController extends LocalReactivePageController<LiveRoom> with GetT
     final bool isEnabled = refreshConfigController.autoRefreshFavorite.value;
     final int interval = refreshConfigController.autoRefreshInterval.value;
     if (isEnabled && interval > 0) {
-      _autoRefreshTimer = Timer.periodic(Duration(minutes: interval), (timer) => refreshData());
+      _autoRefreshTimer = Timer.periodic(Duration(minutes: interval), (timer) => refreshIfStale());
     }
   }
 
   /// 回到前台时刷新：关注列表是常驻控制器，切走再回来不会重新触发 onInit，
   /// 列表会一直停在上次刷新的状态（自动刷新又默认关闭）。距离上次刷新超过
-  /// [resumeRefreshThreshold] 才触发，避免切个输入法 / 弹个权限框就重刷一遍。
-  static const Duration resumeRefreshThreshold = Duration(seconds: 60);
+  /// [resumeRefreshThreshold] 才触发，并做 450ms 防抖——下拉通知栏、弹权限框也会
+  /// 走一遍 inactive→resumed，连着抖两下只刷一次。
+  ///
+  /// 门槛从 60s 降到 15s，对齐上游 pure_live / wzgrx：门槛太长时，切出去几十秒
+  /// 再回来，刚下播的房间还挂在「已开播」里。
+  static const Duration resumeRefreshThreshold = Duration(seconds: 15);
   DateTime? _lastRefreshAt;
   AppLifecycleListener? _lifecycleListener;
+  Timer? _resumeDebounce;
 
   void _bindLifecycle() {
     _lifecycleListener = AppLifecycleListener(
       onStateChange: (AppLifecycleState state) {
         if (state != AppLifecycleState.resumed) return;
-        final last = _lastRefreshAt;
-        if (last != null && DateTime.now().difference(last) < resumeRefreshThreshold) return;
-        unawaited(refreshData());
+        _resumeDebounce?.cancel();
+        _resumeDebounce = Timer(const Duration(milliseconds: 450), () => refreshIfStale());
       },
     );
+  }
+
+  /// 数据超过 [resumeRefreshThreshold] 没刷过就刷新一次（当前页签可见范围）。
+  /// 回前台、重新点「关注」页签这类自动触发都走这里：刚刷过就不动，免得切个
+  /// 输入法 / 弹个权限框就重刷一遍。
+  void refreshIfStale() {
+    final last = _lastRefreshAt;
+    if (last != null && DateTime.now().difference(last) < resumeRefreshThreshold) return;
+    unawaited(_fullRefreshFilterRooms());
   }
 
   void debounceRefresh() {
@@ -218,6 +232,7 @@ class FavoriteController extends LocalReactivePageController<LiveRoom> with GetT
     _configSubscription?.cancel();
     _autoRefreshTimer?.cancel();
     _debounceTimer?.cancel();
+    _resumeDebounce?.cancel();
     _lifecycleListener?.dispose();
     for (final worker in _audienceWorkers) {
       worker.dispose();
@@ -485,24 +500,73 @@ class FavoriteController extends LocalReactivePageController<LiveRoom> with GetT
     return highest;
   }
 
-  void applyLocalFilter() {
+  /// [animated] 为 true 表示这次变化来自数据更新（状态刷新、关注 / 取消关注），
+  /// 会连同增删了哪些房间一起发布，供列表做出入场动画；筛选 / 排序切换传 false。
+  /// [publishChange] 为 false 时只重算列表、不发布变化（刷新收尾的那次重算，
+  /// 避免覆盖掉刚才带着增删信息发布的那一条）。
+  /// [skipIfUnchanged]：当前筛选结果与上次逐项是同一批对象时直接跳过——刷新
+  /// 推上来的都是别的页签的房间时，不必让可见卡片整批重建。
+  void applyLocalFilter({bool animated = false, bool publishChange = true, bool skipIfUnchanged = false}) {
     final filtered = getFilteredRooms();
+    if (skipIfUnchanged && _isSameSnapshot(_lastFilteredRooms, filtered)) return;
+    if (publishChange) {
+      listChange = _buildListChange(filtered, animated: animated);
+    } else {
+      _lastFilteredRooms = List<LiveRoom>.of(filtered);
+    }
     updateLocalReactivePool(filtered);
   }
 
+  /// 最近一次列表变化，见 [FavoriteListChange]。
+  FavoriteListChange? listChange;
+  List<LiveRoom>? _lastFilteredRooms;
+
+  static bool _isSameSnapshot(List<LiveRoom>? a, List<LiveRoom> b) {
+    if (a == null || a.length != b.length) return false;
+    for (var i = 0; i < b.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  FavoriteListChange _buildListChange(List<LiveRoom> filtered, {required bool animated}) {
+    final previous = _lastFilteredRooms;
+    final next = List<LiveRoom>.of(filtered);
+    final revision = (listChange?.revision ?? 0) + 1;
+    if (!animated || previous == null) {
+      _lastFilteredRooms = next;
+      return FavoriteListChange(revision: revision, at: DateTime.now(), animated: animated);
+    }
+
+    final previousKeys = {for (final r in previous) r.identityKey: r};
+    final nextKeys = {for (final r in next) r.identityKey};
+    final inserted = nextKeys.where((k) => !previousKeys.containsKey(k)).toSet();
+    final removed = <String, FavoriteRemovedRoom>{};
+    for (var i = 0; i < previous.length; i++) {
+      final room = previous[i];
+      if (!nextKeys.contains(room.identityKey)) {
+        removed[room.identityKey] = FavoriteRemovedRoom(room, i);
+      }
+    }
+    _lastFilteredRooms = next;
+    return FavoriteListChange(revision: revision, at: DateTime.now(), animated: true, inserted: inserted, removed: removed);
+  }
+
+  /// 手动刷新（下拉 / 双击页签）：当前页签可见范围内的房间全部重拉，刚失败过
+  /// 的房间也照常重试。
   @override
   Future<void> refreshData() async {
     currentPage = 1;
-    await _fullRefreshFilterRooms();
+    await _fullRefreshFilterRooms(bypassFailureCooldown: true);
   }
 
-  Future<void> _fullRefreshFilterRooms() async {
+  Future<void> _fullRefreshFilterRooms({bool bypassFailureCooldown = false}) async {
     loadding.value = true;
     final roomsToRefresh = getFilteredRoomsIgnoringLiveStatus();
     try {
-      await _refreshRooms(roomsToRefresh);
+      await _refreshRooms(roomsToRefresh, bypassFailureCooldown: bypassFailureCooldown);
     } finally {
-      applyLocalFilter();
+      applyLocalFilter(publishChange: false);
       loadding.value = false;
       _lastRefreshAt = DateTime.now();
       EventBus.instance.emit('refresh_favorite_finish', true);
@@ -515,39 +579,37 @@ class FavoriteController extends LocalReactivePageController<LiveRoom> with GetT
     try {
       await _refreshRooms(roomsToRefresh);
     } finally {
-      applyLocalFilter();
+      applyLocalFilter(publishChange: false);
       loadding.value = false;
       _lastRefreshAt = DateTime.now();
       EventBus.instance.emit('refresh_favorite_finish', true);
     }
   }
 
-  /// 单个详情请求超时：个别房间卡住时不拖垮整轮。
-  static const Duration _detailTimeout = Duration(seconds: 8);
-
   /// 整轮刷新是否在途：下拉 / 定时 / 回前台叠加时不重复打接口。
   bool _refreshing = false;
 
-  /// 整轮刷新：单通道 + 并发池流式。
+  /// 整轮刷新：取数交给 [FavoriteRoomsRefresher]（批量通道 + 按平台交错的
+  /// 并发池，见那里的说明），这里只负责把结果流式合并进收藏并节流推给界面。
   ///
   /// **为什么不再分「状态快通道 + 详情通道」两段**（2026-12-12 改）：
   /// 原实现每轮先把所有房间的 `getLiveStatus` 跑完，再跑 `getRoomDetail(light)`，
   /// 每个房间被打两轮网络请求，而 `getRoomDetail(light)` 本身已经带回开播状态。
   /// 更糟的是斗鱼 / 抖音的 `getLiveStatus` 内部就是**不带 light 的完整**
-  /// `getRoomDetail`——比详情刷新还贵（斗鱼多打一次粉丝接口、抖音可能多打一次
-  /// 匿名 cookie），等于把最贵的请求跑了两遍：
+  /// `getRoomDetail`——比详情刷新还贵，等于把最贵的请求跑了两遍。
   ///
-  /// | 平台 | 旧：状态 + 详情 | 新：只详情 |
-  /// |---|---|---|
-  /// | 斗鱼 | betard ×2 + 粉丝 ×1 | betard ×1 |
-  /// | 抖音 | enter ×2（+ cookie） | enter ×1 |
-  /// | B站 | get_info + getInfoByRoom + room_init | getInfoByRoom + room_init |
-  /// | 虎牙 | 房间页 + profileRoom | profileRoom |
+  /// | 平台 | 两段式 | 单通道 | 现在的批量通道 |
+  /// |---|---|---|---|
+  /// | B站 | get_info + getInfoByRoom + room_init | getInfoByRoom + room_init | ≤100 个房间 1 个请求 |
+  /// | 斗鱼 | betard ×2 + 粉丝 ×1 | betard ×1 | ≤20 个房间 1 个请求（只认未开播行） |
+  /// | 抖音 | enter ×2（+ cookie） | enter ×1 | — |
+  /// | 虎牙 | 房间页 + profileRoom | profileRoom | — |
   ///
-  /// 两段还是串行 await 的，总耗时是两段相加；详情通道又按批 await（批内最慢
-  /// 的拖住整批）。合并成单通道并发池后请求数砍掉一半以上，且谁先返回谁先推
-  /// 界面——「已开播」页签不用等整轮结束才更新。
-  Future<void> _refreshRooms(List<LiveRoom> rooms) async {
+  /// 谁先返回谁先推界面——「已开播」页签不用等整轮结束才更新。
+  ///
+  /// [bypassFailureCooldown]：手动下拉 / 双击页签时为 true，刚失败过的房间
+  /// 也照常重试；冷启动 / 回前台 / 定时这类自动刷新跳过冷却期内的房间。
+  Future<void> _refreshRooms(List<LiveRoom> rooms, {bool bypassFailureCooldown = false}) async {
     if (_refreshing) return;
     final valid = rooms.where((r) => (r.platform?.isNotEmpty ?? false) && r.roomId != null).toList();
     if (valid.isEmpty) return;
@@ -555,9 +617,19 @@ class FavoriteController extends LocalReactivePageController<LiveRoom> with GetT
     _refreshing = true;
     _refreshStopwatch = Stopwatch()..start();
 
-    final int concurrency = refreshConfigController.maxConcurrentRefresh.value > 0
-        ? refreshConfigController.maxConcurrentRefresh.value
-        : 6;
+    final configured = refreshConfigController.maxConcurrentRefresh.value;
+    final refresher = FavoriteRoomsRefresher(
+      rooms: valid,
+      concurrency: configured > 0 ? configured : RefreshConfigController.defaultMaxConcurrentRefresh,
+      bypassFailureCooldown: bypassFailureCooldown,
+      // 以合并那一刻的收藏条目为准保留本地字段（刷新途中改过备注 / 标签也算数）
+      previousOf: (room) {
+        for (final favorite in SettingsService.to.fav.favoriteRooms.v) {
+          if (favorite.identityKey == room.identityKey) return favorite;
+        }
+        return null;
+      },
+    );
 
     var dirty = false;
     var lastPush = DateTime.now();
@@ -587,76 +659,61 @@ class FavoriteController extends LocalReactivePageController<LiveRoom> with GetT
       if (!merged) return;
       // 必须传新列表实例：Rx 对同一个对象不判为变化，既不通知界面也不写盘。
       SettingsService.to.fav.favoriteRooms.v = latest;
-      applyLocalFilter();
-    }
-
-    var next = 0;
-    Future<void> worker() async {
-      while (true) {
-        final i = next++;
-        if (i >= valid.length) return;
-        final room = valid[i];
-        final detail = await _fetchDetailForList(room);
-        // 失败 / 接口降级返回空对象：保留上一次的状态与卡片，不落盘。
-        if (detail == null) continue;
-        updates[room.identityKey] = detail;
-        dirty = true;
-        flush();
-      }
+      applyLocalFilter(animated: true, skipIfUnchanged: true);
     }
 
     try {
-      await Future.wait(List.generate(concurrency.clamp(1, valid.length), (_) => worker()));
+      await for (final detail in refresher.run()) {
+        updates[detail.identityKey] = detail;
+        dirty = true;
+        flush();
+      }
     } finally {
       flush(force: true);
       _refreshing = false;
+      // 冷启动那轮直接走这里，不经 _fullRefresh*，所以刷新时刻也在这里记
+      _lastRefreshAt = DateTime.now();
       _refreshStopwatch?.stop();
       _refreshStopwatch = null;
     }
   }
 
-  /// 拉单个房间的列表用详情（light）。
-  ///
-  /// 返回 null 表示本次结果不可信，调用方保留上一次数据：
-  /// - 请求失败 / 超时
-  /// - 平台返回空对象（接口降级），靠 [LiveRoom.hasUsableCardData] 判定
-  ///
-  /// **不做「下播复核」**：旧实现对「之前在线、这次离线」的房间要再查一遍才
-  /// 接受，理由是防接口降级误判。但那等于把最贵的请求再打一遍（斗鱼一个下播
-  /// 房间 = betard ×3 + 粉丝 ×2），是刷新慢的一大来源。现在靠 [hasUsableCardData]
-  /// 兜底：真降级时平台返回的是空对象，会被这条判定挡住；返回了完整卡片却标
-  /// 离线，就是真的下播了。
-  Future<LiveRoom?> _fetchDetailForList(LiveRoom room) async {
-    final LiveRoom detail;
-    try {
-      detail = await Sites.of(room.platform!)
-          .liveSite
-          .getRoomDetail(roomId: room.roomId!, platform: room.platform!, light: true)
-          .timeout(_detailTimeout);
-    } catch (_) {
-      // 查询失败≠离线：保留上一次状态。
-      return null;
-    }
-    if (!detail.hasUsableCardData) return null;
-
-    final previous = SettingsService.to.fav.favoriteRooms.v.firstWhere(
-      (e) => e.identityKey == room.identityKey,
-      orElse: () => room,
-    );
-    // 平台详情接口不认识本地标签 / 备注，原样保留。
-    detail.tagIds = List<String>.from(previous.tagIds);
-    detail.note = previous.note;
-    // 开播中的房间若本次没取到开播时间（多为接口被风控降级），保留上一次的值，
-    // 避免角标被静默清掉。
-    if (detail.liveStartTime == null &&
-        detail.liveStatus == LiveStatus.live &&
-        previous.liveStartTime != null) {
-      detail.liveStartTime = previous.liveStartTime;
-    }
-    return detail;
-  }
-
   /// 分批增量推到界面的最小间隔：既让卡片尽快更新，又避免大列表反复
   /// 触发排序/标签匹配而卡顿。
   static const Duration _progressivePushInterval = Duration(milliseconds: 400);
+}
+
+/// 关注列表的一次变化，供列表做卡片的出入场动画。
+class FavoriteListChange {
+  const FavoriteListChange({
+    required this.revision,
+    required this.at,
+    required this.animated,
+    this.inserted = const {},
+    this.removed = const {},
+  });
+
+  /// 每次 applyLocalFilter 递增，列表组件据此保证一轮变化只处理一次。
+  final int revision;
+
+  /// 发布时间：组件重建后只对「刚刚发布」的变化做动画，冷启动 / 切页重建不动画。
+  final DateTime at;
+
+  /// 是否来自数据更新（开播 / 下播、关注 / 取消关注）。筛选 / 排序切换为 false，
+  /// 不带增删信息。
+  final bool animated;
+
+  /// 本次新出现的房间 identityKey。
+  final Set<String> inserted;
+
+  /// 本次消失的房间：identityKey → 消失前的卡片与下标。
+  final Map<String, FavoriteRemovedRoom> removed;
+}
+
+/// 消失的房间及其消失前在列表里的下标（淡出时放回原位用）。
+class FavoriteRemovedRoom {
+  const FavoriteRemovedRoom(this.room, this.index);
+
+  final LiveRoom room;
+  final int index;
 }

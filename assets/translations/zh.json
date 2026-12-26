@@ -1164,5 +1164,8 @@
   "super_chat_platform_theme_hint": "使用平台主题渐变色；关闭后沿用平台下发的 SC 配色",
   "screenshot_saved_gallery": "截图已保存到相册（Pictures/FocusLive）",
   "room_playback_timer_stopped": "已关闭定时关闭",
-  "room_playback_timer_tap_to_stop": "点击关闭定时关闭"
+  "room_playback_timer_tap_to_stop": "点击关闭定时关闭",
+  "room_info_vip_guest": "贵宾",
+  "room_info_vip_guard": "舰长",
+  "room_info_vip_online": "在线观众"
 }

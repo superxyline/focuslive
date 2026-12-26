@@ -62,9 +62,26 @@ class FavoritePage extends GetView<FavoriteController> {
             );
           }
 
+          // 窄屏（手机）：四个状态标签放进 AppBar 底部整行等分，避免挤在
+          // title 区域被左右按钮压掉；宽屏仍在标题栏居中显示。
+          final bool compactStatusTabs = constraint.maxWidth <= 600;
+          final statusTabBar = TabBar(
+            controller: controller.tabController,
+            isScrollable: !compactStatusTabs,
+            tabAlignment: compactStatusTabs ? TabAlignment.fill : TabAlignment.center,
+            labelPadding: compactStatusTabs ? const EdgeInsets.symmetric(horizontal: 4) : null,
+            tabs: [
+              _StatusTab(label: i18n("online_room_title")),
+              _StatusTab(label: i18n("offline_room_title")),
+              _StatusTab(label: i18n("favorites_all")),
+              _StatusTab(label: i18n("history_title")),
+            ],
+          );
+
           return Scaffold(
             appBar: AppBar(
               centerTitle: true,
+              toolbarHeight: compactStatusTabs ? 48 : null,
               leading: (showAction || menuCount <= 1) ? const MenuButton() : null,
               actions: [
                 // 历史记录页签：批量管理与站点筛选无意义，换为清空历史入口
@@ -83,16 +100,8 @@ class FavoritePage extends GetView<FavoriteController> {
                 ],
                 if (showAction) ...[const SizedBox(width: 4), CommonAppBarActions()],
               ],
-              title: TabBar(
-                controller: controller.tabController,
-                isScrollable: true,
-                tabs: [
-                  Tab(text: i18n("online_room_title")),
-                  Tab(text: i18n("offline_room_title")),
-                  Tab(text: i18n("favorites_all")),
-                  Tab(text: i18n("history_title")),
-                ],
-              ),
+              title: compactStatusTabs ? Text(i18n('favorites_title')) : statusTabBar,
+              bottom: compactStatusTabs ? statusTabBar : null,
             ),
             body: controller.tabOnlineIndex.value == 3
                 ? const _HistoryTabView()
@@ -139,6 +148,23 @@ class FavoritePage extends GetView<FavoriteController> {
             child: Text(i18n('confirm'), style: AppTextStyles.t14.copyWith(fontWeight: FontWeight.bold)),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 状态页签文字：单行 + 自动缩小，字体放大或极窄屏时也不会把文字顶出标签。
+class _StatusTab extends StatelessWidget {
+  const _StatusTab({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tab(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(label, maxLines: 1, softWrap: false),
       ),
     );
   }

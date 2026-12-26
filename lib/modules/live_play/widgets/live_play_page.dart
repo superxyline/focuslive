@@ -1004,14 +1004,25 @@ class _ResolutionsRowState extends State<ResolutionsRow> {
         AudienceMetricType.popularity => 'audience_popularity',
         AudienceMetricType.unknown => 'audience_count',
       });
+      final vip = room.vipFigureValue;
+      final vipKey = room.vipFigureLabelKey;
+      // 数值与主指标相同时不重复展示（快手在线人数、抖音部分房间）
+      final vipSameAsValue = LiveRoom.parseAudienceNumber(vip) == LiveRoom.parseAudienceNumber(value);
+      final vipSuffix = vip.isNotEmpty && vipKey != null && !vipSameAsValue
+          ? ' · ${i18n(vipKey)} ${readableCount(vip)}'
+          : '';
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 14),
           const SizedBox(width: 4),
-          Text(
-            '$label ${value.isEmpty ? i18n('audience_waiting') : readableCount(value)}',
-            style: Get.textTheme.bodySmall,
+          Flexible(
+            child: Text(
+              '$label ${value.isEmpty ? i18n('audience_waiting') : readableCount(value)}$vipSuffix',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Get.textTheme.bodySmall,
+            ),
           ),
         ],
       );
@@ -1129,8 +1140,9 @@ class _ResolutionsRowState extends State<ResolutionsRow> {
         padding: const EdgeInsets.all(4.0),
         child: Row(
           children: [
-            Padding(padding: const EdgeInsets.all(8), child: buildInfoCount()),
-            const Spacer(),
+            Expanded(
+              child: Padding(padding: const EdgeInsets.all(8), child: buildInfoCount()),
+            ),
             _buildResolutionSelector(),
             _buildLineSelector(),
           ],
@@ -1411,6 +1423,8 @@ class _RoomInfoOsdState extends State<_RoomInfoOsd> {
       i18n('osd_audio_bitrate'):
           (bitrate != null && bitrate > 0) ? '$bitrate kbps' : '-',
       if (audience.isNotEmpty) i18n('osd_online'): audience,
+      if ((detail?.vipFigureValue ?? '').isNotEmpty && detail?.vipFigureLabelKey != null)
+        i18n(detail!.vipFigureLabelKey!): detail.vipFigureValue,
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

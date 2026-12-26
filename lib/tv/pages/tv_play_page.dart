@@ -681,6 +681,10 @@ class _TvPlayPageState extends State<TvPlayPage> {
     final heat = (detail?.watching?.isNotEmpty == true)
         ? detail!.watching!
         : (detail?.popularity?.isNotEmpty == true ? detail!.popularity! : '');
+    final vip = detail?.vipFigureValue ?? '';
+    final vipKey = detail?.vipFigureLabelKey;
+    final vipSameAsHeat = LiveRoom.parseAudienceNumber(vip) == LiveRoom.parseAudienceNumber(heat);
+    final vipText = vip.isNotEmpty && vipKey != null && !vipSameAsHeat ? ' · ${i18n(vipKey)} $vip' : '';
     final now = DateTime.now();
     String two(int v) => v.toString().padLeft(2, '0');
     return Positioned(
@@ -706,7 +710,7 @@ class _TvPlayPageState extends State<TvPlayPage> {
                       style: TextStyle(
                           fontSize: context.tvSp(20), fontWeight: FontWeight.w700, color: Colors.white)),
                   SizedBox(height: context.tvDp(4)),
-                  Text('$platform · $nick${heat.isEmpty ? '' : ' · 热度 $heat'}',
+                  Text('$platform · $nick${heat.isEmpty ? '' : ' · 热度 $heat'}$vipText',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: context.tvSp(14), color: Colors.white70)),

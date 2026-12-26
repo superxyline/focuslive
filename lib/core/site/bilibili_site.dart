@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 import 'package:pure_live/common/index.dart';
@@ -13,7 +14,7 @@ import 'package:pure_live/core/danmaku/bilibili_danmaku.dart';
 import 'package:pure_live/modules/live_play/controllers/player_controller.dart';
 import 'package:pure_live/player/utils/cdn_speed_test.dart';
 
-class BiliBiliSite implements LiveSite {
+class BiliBiliSite implements LiveSite, BatchRoomSite {
   @override
   String id = Sites.bilibiliSite;
 
@@ -697,6 +698,128 @@ class BiliBiliSite implements LiveSite {
     throw StateError('Bilibili room info failed after WBI refresh: $lastError');
   }
 
+  /// 列表卡片用的弹幕参数：不请求弹幕服务器发现（getDanmuInfo），给一份只在
+  /// 真正连接弹幕时才会补全凭据的默认参数即可——进入房间时播放页会重新拉
+  /// 完整详情，这里的数据只用于卡片。
+  Future<BiliBiliDanmakuArgs> _buildListDanmakuArgs(int realRoomId) async {
+    final headers = await getHeader();
+    return BiliBiliDanmakuArgs(
+      roomId: realRoomId,
+      uid: cookie.trim().isEmpty ? 0 : userId,
+      token: '',
+      serverUrls: const ['wss://broadcastlv.chat.bilibili.com/sub'],
+      buvid: buvid3,
+      cookie: headers['cookie'] ?? cookie,
+      headers: {
+        'user-agent': headers['user-agent'] ?? kDefaultUserAgent,
+        'origin': 'https://live.bilibili.com',
+        'referer': 'https://live.bilibili.com/$realRoomId',
+        if ((headers['cookie'] ?? '').isNotEmpty) 'cookie': headers['cookie'],
+      },
+      refresh: () => _discoverDanmaku(realRoomId),
+    );
+  }
+
+  /// 批量接口单次上限（按主播 uid 计）。
+  static const int _statusInfoBatchLimit = 100;
+  static const String _statusInfoByUidsUrl =
+      "https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids";
+
+  /// 按主播 uid 批量读取房间卡片数据：一次请求最多 100 个房间，带回开播状态 /
+  /// 标题 / 封面 / 头像 / 人气 / 开播时间 / 分区，口径与 getRoomDetail(light)
+  /// 一致。逐房间刷新是每房 2 个请求（getInfoByRoom + room_init），且
+  /// getInfoByRoom 更容易吃 -352 风控；这里 9 个房间实测 0.13s。
+  ///
+  /// 本地没存 userId 的房间（旧收藏）会被跳过，由调用方走单房间详情——那条路
+  /// 会补上 userId，下次刷新就能进批量通道。
+  @override
+  Future<Map<String, LiveRoom>> getRoomDetailsBatch(List<LiveRoom> rooms) async {
+    final byUid = <String, LiveRoom>{};
+    for (final room in rooms) {
+      final uid = (room.userId ?? '').trim();
+      if (uid.isEmpty || uid == '0') continue;
+      byUid.putIfAbsent(uid, () => room);
+    }
+    final results = <String, LiveRoom>{};
+    if (byUid.isEmpty) return results;
+
+    final uids = byUid.keys.toList(growable: false);
+    for (var start = 0; start < uids.length; start += _statusInfoBatchLimit) {
+      final end = math.min(start + _statusInfoBatchLimit, uids.length);
+      final result = await HttpClient.instance.postJson(
+        _statusInfoByUidsUrl,
+        // 接口只认 JSON 体：表单 / 查询串形式的 uids 都返回 invalid params
+        data: jsonEncode({'uids': uids.sublist(start, end)}),
+        header: {
+          ...await getHeader(),
+          'origin': 'https://live.bilibili.com',
+          'content-type': 'application/json',
+        },
+      );
+      if (result is! Map || result['code'] != 0) {
+        throw StateError('get_status_info_by_uids code=${result is Map ? result['code'] : '?'}');
+      }
+      // 返回形式文档写的是数组，实测是 uid → 记录的对象；两种都认
+      final data = result['data'];
+      final List<(LiveRoom, Map)> pairs;
+      if (data is Map) {
+        pairs = [
+          for (final entry in data.entries)
+            if (entry.value is Map && byUid[entry.key.toString()] != null)
+              (byUid[entry.key.toString()]!, entry.value as Map),
+        ];
+      } else if (data is List) {
+        pairs = [
+          for (final record in data)
+            if (record is Map && byUid[record['uid'].toString()] != null)
+              (byUid[record['uid'].toString()]!, record),
+        ];
+      } else {
+        throw StateError('get_status_info_by_uids: unexpected data');
+      }
+      for (final (room, record) in pairs) {
+        final detail = await _roomFromStatusInfo(room, record);
+        if (detail != null) results[room.identityKey] = detail;
+      }
+    }
+    return results;
+  }
+
+  /// 批量接口的一条记录 → 卡片房间。没有任何卡片数据时返回 null（接口降级）。
+  Future<LiveRoom?> _roomFromStatusInfo(LiveRoom room, Map info) async {
+    final title = info['title']?.toString() ?? '';
+    final nick = info['uname']?.toString() ?? '';
+    // 封面与 getInfoByRoom 的 room_info.cover 同一张（主播上传的封面）；
+    // 个别房间没有时退回直播截图
+    final userCover = info['cover_from_user']?.toString() ?? '';
+    final cover = userCover.isNotEmpty ? userCover : (info['keyframe']?.toString() ?? '');
+    if (title.isEmpty && nick.isEmpty && cover.isEmpty) return null;
+
+    final realRoomId = asT<int?>(info['room_id']) ?? int.tryParse(room.roomId ?? '') ?? 0;
+    final live = asT<int?>(info['live_status']) == 1;
+    final liveTime = asT<int?>(info['live_time']) ?? 0;
+    final online = (asT<int?>(info['online']) ?? 0).toString();
+    final face = info['face']?.toString() ?? '';
+    return LiveRoom(
+      roomId: room.roomId,
+      userId: info['uid']?.toString() ?? room.userId,
+      title: title,
+      cover: cover,
+      nick: nick,
+      avatar: face.isEmpty ? '' : "$face@100w.jpg",
+      watching: online,
+      popularity: online,
+      audienceMetricType: AudienceMetricType.popularity,
+      area: info['area_name']?.toString() ?? '',
+      status: live,
+      liveStatus: live ? LiveStatus.live : LiveStatus.offline,
+      liveStartTime: liveTime > 0 ? liveTime * 1000 : null,
+      link: (room.link?.isNotEmpty ?? false) ? room.link! : "https://live.bilibili.com/${room.roomId}",
+      platform: Sites.bilibiliSite,
+      danmakuData: await _buildListDanmakuArgs(realRoomId),
+    );
+  }
+
   /// getInfoByRoom 里的主播粉丝数：anchor_info.relation_info.attention。
   /// 字段是单数 attention；复数的 attentions 属于搜索接口 live_room，
   /// 本接口没有该键（曾取错导致直播间信息长期缺这一行）。
@@ -930,25 +1053,8 @@ class BiliBiliSite implements LiveSite {
       var realRoomId = roomInfo["room_info"]["room_id"].toString();
       BiliBiliDanmakuArgs danmakuArgs;
       if (light) {
-        // 列表刷新：不请求弹幕服务器发现（getDanmuInfo）。给一份只需在真正
-        // 连接弹幕时才会补全凭据的默认参数即可——进入房间时播放页会重新拉
-        // 完整详情，这里的数据只用于卡片。
-        final headers = await getHeader();
-        danmakuArgs = BiliBiliDanmakuArgs(
-          roomId: int.tryParse(realRoomId) ?? 0,
-          uid: cookie.trim().isEmpty ? 0 : userId,
-          token: '',
-          serverUrls: const ['wss://broadcastlv.chat.bilibili.com/sub'],
-          buvid: buvid3,
-          cookie: headers['cookie'] ?? cookie,
-          headers: {
-            'user-agent': headers['user-agent'] ?? kDefaultUserAgent,
-            'origin': 'https://live.bilibili.com',
-            'referer': 'https://live.bilibili.com/$realRoomId',
-            if ((headers['cookie'] ?? '').isNotEmpty) 'cookie': headers['cookie'],
-          },
-          refresh: () => _discoverDanmaku(int.tryParse(realRoomId) ?? 0),
-        );
+        // 列表刷新：不请求弹幕服务器发现（getDanmuInfo），见 [_buildListDanmakuArgs]
+        danmakuArgs = await _buildListDanmakuArgs(int.tryParse(realRoomId) ?? 0);
       } else {
         try {
           // Room entry must not wait through the whole chat retry chain.  A
@@ -1000,6 +1106,8 @@ class BiliBiliSite implements LiveSite {
       }
       return LiveRoom(
         roomId: roomId,
+        // 主播 uid：舰长数接口（guardTab/topList 的 ruid）需要
+        userId: roomInfo["room_info"]?["uid"]?.toString() ?? '',
         title: roomInfo["room_info"]["title"].toString(),
         cover: roomInfo["room_info"]["cover"].toString(),
         nick: roomInfo["anchor_info"]["base_info"]["uname"].toString(),
@@ -1112,6 +1220,45 @@ class BiliBiliSite implements LiveSite {
       items.add(anchorItem);
     }
     return items;
+  }
+
+  /// 读取直播间舰长数：guardTab/topList 的 data.info.num 为守护总数。
+  Future<int?> getVipCount(LiveRoom detail) async {
+    try {
+      final args = detail.danmakuData;
+      var roomId = args is BiliBiliDanmakuArgs
+          ? args.roomId
+          : int.tryParse(detail.roomId ?? '') ?? 0;
+      var uid = int.tryParse(detail.userId ?? '') ?? 0;
+      if (roomId <= 0 || uid <= 0) {
+        // getInfoByRoom 未带 uid 时用 get_info 兜底（同时拿到真实房间号）
+        final info = await HttpClient.instance.getJson(
+          "https://api.live.bilibili.com/room/v1/Room/get_info",
+          queryParameters: {"room_id": detail.roomId ?? ''},
+          header: await getHeader(),
+        );
+        if ((asT<int?>(info["code"]) ?? -1) != 0) return null;
+        final data = info["data"];
+        uid = asT<int?>(data?["uid"]) ?? uid;
+        roomId = asT<int?>(data?["room_id"]) ?? roomId;
+      }
+      if (roomId <= 0 || uid <= 0) return null;
+      final result = await HttpClient.instance.getJson(
+        "https://api.live.bilibili.com/xlive/app-room/v2/guardTab/topList",
+        queryParameters: {
+          "roomid": roomId.toString(),
+          "page": "1",
+          "ruid": uid.toString(),
+          "page_size": "1",
+        },
+        header: await getHeader(),
+      );
+      if ((asT<int?>(result["code"]) ?? -1) != 0) return null;
+      return asT<int?>(result["data"]?["info"]?["num"]);
+    } catch (e) {
+      debugPrint('Bilibili guard count failed: $e');
+      return null;
+    }
   }
 
   @override

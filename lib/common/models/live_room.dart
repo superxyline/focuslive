@@ -80,6 +80,10 @@ class LiveRoom {
 
   /// Cumulative viewers for the current live session.
   String? totalViewers = '';
+
+  /// 平台专属贵宾/付费观众数（斗鱼/虎牙=贵宾数，B站=舰长数），运行时由
+  /// 弹幕 WS 或详情接口补充，不写入持久化快照。
+  String vipCount = '';
   String? followers = '';
   String? platform = 'UNKNOWN';
   List<String> tagIds = [];
@@ -140,6 +144,7 @@ class LiveRoom {
     this.popularity = '',
     this.onlineViewers = '',
     this.totalViewers = '',
+    this.vipCount = '',
     this.followers = '0',
     this.platform,
     this.liveStatus,
@@ -179,6 +184,7 @@ class LiveRoom {
       popularity = json['popularity']?.toString() ?? '',
       onlineViewers = json['onlineViewers']?.toString() ?? '',
       totalViewers = json['totalViewers']?.toString() ?? '',
+      vipCount = json['vipCount']?.toString() ?? '',
       followers = json['followers']?.toString() ?? '0',
       platform = json['platform'] ?? 'UNKNOWN',
       tagIds = List<String>.from(json['tagIds'] ?? []),
@@ -224,6 +230,7 @@ class LiveRoom {
     String? popularity,
     String? onlineViewers,
     String? totalViewers,
+    String? vipCount,
     String? followers,
     String? platform,
     String? introduction,
@@ -258,6 +265,7 @@ class LiveRoom {
       popularity: popularity ?? this.popularity,
       onlineViewers: onlineViewers ?? this.onlineViewers,
       totalViewers: totalViewers ?? this.totalViewers,
+      vipCount: vipCount ?? this.vipCount,
       followers: followers ?? this.followers,
       platform: platform ?? this.platform,
       introduction: introduction ?? this.introduction,
@@ -436,13 +444,43 @@ class LiveRoom {
         ? mergedPopularity
         : watching;
 
+    final mergedVipCount = _hasExplicitAudienceValue(vipCount) ? vipCount : fallback.vipCount;
+
     return copyWith(
       watching: mergedWatching,
       popularity: mergedPopularity,
       onlineViewers: mergedOnlineViewers,
       totalViewers: mergedTotalViewers,
+      vipCount: mergedVipCount,
       audienceMetricType: mergedMetricType,
     );
+  }
+
+  /// 贵宾/舰长指标的平台标签（i18n key）；平台无对应指标返回 null。
+  String? get vipFigureLabelKey => switch (platform?.toLowerCase()) {
+    'douyu' || 'huya' => 'room_info_vip_guest',
+    'bilibili' => 'room_info_vip_guard',
+    'douyin' || 'kuaishou' => 'room_info_vip_online',
+    _ => null,
+  };
+
+  /// 用于展示的贵宾/舰长/在线观众数值：斗鱼/虎牙/B站优先用 vipCount，
+  /// 抖音/快手没有贵宾/舰长口径，回退到明确的并发在线人数（没有则隐藏）。
+  String get vipFigureValue {
+    final vip = vipCount.trim();
+    if (vip.isNotEmpty) return vip;
+    switch (platform?.toLowerCase()) {
+      case 'douyin':
+        final online = (onlineViewers ?? '').trim();
+        return online.isNotEmpty && parseAudienceNumber(online) > 0 ? online : '';
+      case 'kuaishou':
+        final online = (onlineViewers ?? '').trim();
+        if (online.isNotEmpty) return online;
+        final w = (watching ?? '').trim();
+        return w.isNotEmpty && w != '0' ? w : '';
+      default:
+        return '';
+    }
   }
 
   static int parseAudienceNumber(String? value) {

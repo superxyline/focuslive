@@ -213,6 +213,21 @@ class DouyuDanmaku implements LiveDanmaku {
           );
 
           onMessage?.call(liveMsg);
+        } else if (type == "oni") {
+          // 斗鱼贵宾数（vn）：只收本房间、非负整数，交给控制器更新房间信息
+          final packetRoomId = jsonData['rid']?.toString() ?? '';
+          if (packetRoomId.isNotEmpty && _roomId.isNotEmpty && packetRoomId != _roomId) continue;
+          final count = int.tryParse((jsonData['vn']?.toString() ?? '').trim());
+          if (count == null || count < 0) continue;
+          onMessage?.call(
+            LiveMessage(
+              type: LiveMessageType.online,
+              userName: '',
+              message: '',
+              color: LiveMessageColor.white,
+              data: LiveVipCount(value: count),
+            ),
+          );
         }
       }
   }

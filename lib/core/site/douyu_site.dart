@@ -15,7 +15,7 @@ import 'package:pure_live/core/danmaku/douyu_danmaku.dart';
 import 'package:pure_live/core/interface/live_danmaku.dart';
 import 'package:pure_live/modules/live_play/controllers/player_controller.dart';
 
-class DouyuSite implements LiveSite {
+class DouyuSite implements LiveSite, BatchRoomSite {
   @override
   String id = Sites.douyuSite;
 
@@ -607,6 +607,89 @@ class DouyuSite implements LiveSite {
   Future<bool> getLiveStatus({required String platform, required String roomId}) async {
     var detail = await getRoomDetail(roomId: roomId, platform: platform);
     return detail.status!;
+  }
+
+  /// 批量接口单次上限（wzgrx/PureLive 的实测口径）。
+  static const int _hoverBatchLimit = 20;
+  static const String _hoverRoomInfoUrl = "https://www.douyu.com/wgapi/live/webbackends/hoverRoomInfo";
+
+  /// 批量读取房间卡片数据（关注列表刷新用）。接口按房间号返回 showStatus /
+  /// 房间名 / 主播昵称 / 封面 / 热度，**不带 videoLoop、头像、开播时间、分区**。
+  ///
+  /// 只有明确「未开播」（showStatus=2）的行在这里直接采信：关注列表里大多数
+  /// 房间在任意时刻都是未开播，这一步就省掉它们各自的 betard 请求。其余行
+  /// （开播 / 状态不明 / 轮播录播 / 外部直播）不进结果，由调用方逐房间确认——
+  /// wzgrx 实测过批量行标开播、详情却是轮播（videoLoop=1）的房间。
+  @override
+  Future<Map<String, LiveRoom>> getRoomDetailsBatch(List<LiveRoom> rooms) async {
+    final byRid = <String, LiveRoom>{};
+    for (final room in rooms) {
+      final rid = (room.roomId ?? '').trim();
+      if (rid.isEmpty || !_numericRoomId.hasMatch(rid)) continue;
+      byRid.putIfAbsent(rid, () => room);
+    }
+    final results = <String, LiveRoom>{};
+    final rids = byRid.keys.toList(growable: false);
+    for (var start = 0; start < rids.length; start += _hoverBatchLimit) {
+      final end = min(start + _hoverBatchLimit, rids.length);
+      final result = await HttpClient.instance.getJson(
+        _hoverRoomInfoUrl,
+        queryParameters: {"rids": rids.sublist(start, end).join(',')},
+        header: _batchHeaders(),
+      );
+      if (result is! Map || result['data'] is! List) {
+        throw StateError('hoverRoomInfo code=${result is Map ? result['code'] : '?'}');
+      }
+      for (final row in result['data'] as List) {
+        if (row is! Map) continue;
+        final room = byRid[row['roomId']?.toString()];
+        if (room == null || row['showStatus'] != 2) continue;
+        // 轮播 / 录播 / 外部直播的房间状态口径不同，交给单房间详情
+        if (row['videoLoop'] == 1 || row['is_out_live'] == 1 || (room.isRecord ?? false)) continue;
+        final detail = _offlineRoomFromHover(room, row);
+        if (detail != null) results[room.identityKey] = detail;
+      }
+    }
+    return results;
+  }
+
+  static final RegExp _numericRoomId = RegExp(r'^\d+$');
+
+  static Map<String, dynamic> _batchHeaders() => {
+    'referer': 'https://www.douyu.com/',
+    'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 Edg/114.0.1823.43',
+  };
+
+  /// 批量接口的未开播行 → 卡片房间。接口不带头像 / 分区 / 粉丝数，沿用上一次的。
+  /// 没有任何卡片数据时返回 null。
+  LiveRoom? _offlineRoomFromHover(LiveRoom room, Map row) {
+    final title = row['roomName']?.toString() ?? '';
+    final nick = row['nickName']?.toString() ?? '';
+    final cover = row['roomCover']?.toString() ?? '';
+    if (title.isEmpty && nick.isEmpty && cover.isEmpty) return null;
+    final hot = row['hot'];
+    final popularity = hot is num ? hot.toString() : (hot?.toString() ?? '0');
+    return LiveRoom(
+      cover: cover.isNotEmpty ? cover : (room.cover ?? ''),
+      watching: popularity,
+      popularity: popularity,
+      audienceMetricType: AudienceMetricType.popularity,
+      roomId: room.roomId,
+      userId: room.userId,
+      title: title,
+      nick: nick,
+      avatar: room.avatar ?? '',
+      introduction: row['showDetail']?.toString() ?? '',
+      area: room.area ?? '',
+      followers: room.followers ?? '',
+      notice: "",
+      liveStatus: LiveStatus.offline,
+      status: false,
+      danmakuData: room.roomId,
+      platform: Sites.douyuSite,
+      link: "https://www.douyu.com/${room.roomId}",
+      isRecord: false,
+    );
   }
 
   int parseHotNum(String hn) {

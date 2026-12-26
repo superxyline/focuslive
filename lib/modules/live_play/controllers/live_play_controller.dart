@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher_string.dart';
 import 'package:pure_live/model/live_play_quality.dart';
 import 'package:pure_live/core/danmaku/huya_danmaku.dart';
 import 'package:pure_live/core/danmaku/douyin_danmaku.dart';
+import 'package:pure_live/core/site/bilibili_site.dart';
 import 'package:pure_live/player/core/live_audio_service.dart';
 import 'package:pure_live/player/core/secondary_player_service.dart';
 import 'package:pure_live/player/core/audio_companion_service.dart';
@@ -527,6 +528,18 @@ class LivePlayController extends GetxController
     if (next.length != danmakuMessages.length) danmakuMessages.assignAll(next);
   }
 
+  Future<void> _loadVipCount(LiveRoom room, int loadEpoch) async {
+    if (room.platform != Sites.bilibiliSite) return;
+    final liveSite = currentSite.liveSite;
+    if (liveSite is! BiliBiliSite) return;
+    final count = await liveSite.getVipCount(room);
+    if (count == null || count < 0) return;
+    if (!_isRoomLoadCurrent(loadEpoch, room.roomId ?? '', room.platform)) return;
+    final current = state.value.room.detail;
+    if (current == null || current.roomId != room.roomId || current.platform != room.platform) return;
+    updateRoom(detail: current.copyWith(vipCount: '$count'));
+  }
+
   Future<void> _onRoomPlaybackTimerEnded() async {
     updateUI(closeTimeFlag: false);
     await GlobalPlayerService.instance.playerManager.pause(source: 'timer.roomPlaybackEnded');
@@ -536,6 +549,12 @@ class LivePlayController extends GetxController
 
   void updateRuntimeAudience(dynamic value) {
     if (isClosed) return;
+    if (value is LiveVipCount) {
+      final detail = state.value.room.detail;
+      if (detail == null) return;
+      updateRoom(detail: detail.copyWith(vipCount: '${value.value}'));
+      return;
+    }
     final update = value is LiveAudienceUpdate ? value : null;
     final rawValue = (update?.value ?? value)?.toString().trim() ?? '';
     if (!RegExp(r'[0-9]').hasMatch(rawValue)) return;
@@ -984,6 +1003,10 @@ class LivePlayController extends GetxController
       _handleCurrentLineAndQuality(reloadDataType, line, isReCalculate);
 
       updateRoom(detail: liveRoom);
+      // B站舰长数：详情接口不含，进房后异步补一次（不阻塞起播）
+      if (liveRoom.status == true || liveRoom.isRecord == true) {
+        unawaited(_loadVipCount(liveRoom, loadEpoch));
+      }
       // 观看历史：详情就绪后记录（信息完整、幂等置顶），进房即留痕。
       SettingsService.to.fav.recordWatchHistory(liveRoom);
       updateUI(refreshKey: state.value.ui.refreshKey + 1);

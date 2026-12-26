@@ -957,38 +957,32 @@ class RoomCard extends StatelessWidget {
                     ),
                   Obx(() {
                     final bool showDuration = SettingsService.to.app.showLiveDurationBadge.v;
-                    // 开播即置顶的房间：红角标前缀"已置顶"（liveStartTime 缺失时
-                    // 独立显示置顶角标，标记不丢——置顶房间恰恰是要排最前的）
+                    // 置顶标记改为独立图钉徽标，不再拼进时长角标文字里：
+                    // 「已置顶 · 虎牙 · 12小时59分」过长会顶出卡片边缘。
                     final bool pinned = SettingsService.to.fav.isPinned(room);
-                    if (room.isRecord == false &&
-                        room.liveStatus == LiveStatus.live &&
-                        room.liveStartTime != null &&
-                        showDuration &&
-                        !hideBadges) {
-                      return Positioned(
-                        left: 8,
-                        top: 8,
-                        child: LiveDurationBadge(
-                          startTimeMs: room.liveStartTime!,
-                          dense: dense,
-                          platformName: showPlatformBadge ? PlatformAccent.displayName(room.platform) : null,
-                          pinned: pinned,
-                        ),
-                      );
-                    }
-                    if (pinned && room.isRecord == false && room.liveStatus == LiveStatus.live && !hideBadges) {
-                      return Positioned(
-                        left: 8,
-                        top: 8,
-                        child: CountChip(
-                          icon: Icons.push_pin_rounded,
-                          count: i18n('room_pinned_badge'),
-                          dense: dense,
-                          color: const Color(0xFFE53935),
-                        ),
-                      );
-                    }
-                    return const SizedBox.shrink();
+                    final bool isLive = room.isRecord == false && room.liveStatus == LiveStatus.live && !hideBadges;
+                    final bool hasDuration = isLive && room.liveStartTime != null && showDuration;
+                    final bool showPin = isLive && pinned;
+                    if (!hasDuration && !showPin) return const SizedBox.shrink();
+                    return Positioned(
+                      left: 8,
+                      top: 8,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (showPin) ...[
+                            PinBadge(dense: dense),
+                            if (hasDuration) const SizedBox(width: 4),
+                          ],
+                          if (hasDuration)
+                            LiveDurationBadge(
+                              startTimeMs: room.liveStartTime!,
+                              dense: dense,
+                              platformName: showPlatformBadge ? PlatformAccent.displayName(room.platform) : null,
+                            ),
+                        ],
+                      ),
+                    );
                   }),
                 ],
               ),
@@ -1110,17 +1104,47 @@ class CountChip extends StatelessWidget {
   }
 }
 
+/// 置顶图钉徽标：橙色圆形底 + 白色图钉，代替文字「已置顶」，
+/// 避免与开播时长角标拼在一起时文字过长顶出卡片。
+class PinBadge extends StatelessWidget {
+  const PinBadge({super.key, this.dense = false});
+
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = dense ? 26.0 : 30.0;
+    return Semantics(
+      label: i18n('room_pinned_badge'),
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: const Color(0xFFFF9800),
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 1.2),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.22),
+              blurRadius: 4,
+              offset: const Offset(0, 1),
+            ),
+          ],
+        ),
+        child: Icon(Icons.push_pin_rounded, color: Colors.white, size: dense ? 14 : 16),
+      ),
+    );
+  }
+}
+
 class LiveDurationBadge extends StatefulWidget {
-  const LiveDurationBadge({super.key, required this.startTimeMs, this.dense = false, this.platformName, this.pinned = false});
+  const LiveDurationBadge({super.key, required this.startTimeMs, this.dense = false, this.platformName});
 
   final int startTimeMs;
   final bool dense;
 
   /// 平台显示名（如"虎牙"），拼在开播时长角标前，一眼区分聚合列表里的平台。
   final String? platformName;
-
-  /// 开播即置顶：角标前缀"已置顶"、图标换图钉，一眼看出为什么它排最前。
-  final bool pinned;
 
   @override
   State<LiveDurationBadge> createState() => _LiveDurationBadgeState();
@@ -1148,12 +1172,11 @@ class _LiveDurationBadgeState extends State<LiveDurationBadge> {
     final duration = formatLiveDuration(widget.startTimeMs);
     final platform = widget.platformName ?? '';
     final parts = <String>[
-      if (widget.pinned) i18n('room_pinned_badge'),
       if (platform.isNotEmpty) platform,
       duration,
     ];
     return CountChip(
-      icon: widget.pinned ? Icons.push_pin_rounded : Icons.access_time_rounded,
+      icon: Icons.access_time_rounded,
       count: parts.join(' · '),
       dense: widget.dense,
       color: const Color(0xFFE53935), // 直播红

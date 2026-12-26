@@ -10,11 +10,13 @@ class LiveRoomInfoPage extends GetView<LivePlayController> {
 
   @override
   Widget build(BuildContext context) {
-    final detail = controller.state.value.room.detail;
-    if (detail == null) {
-      return AppStatusView(type: AppStatusType.loading, title: "", subtitle: "");
-    }
-    return LiveRoomInfoView(detail: detail);
+    return Obx(() {
+      final detail = controller.state.value.room.detail;
+      if (detail == null) {
+        return AppStatusView(type: AppStatusType.loading, title: "", subtitle: "");
+      }
+      return LiveRoomInfoView(detail: detail);
+    });
   }
 }
 
@@ -52,6 +54,16 @@ class LiveRoomInfoView extends StatelessWidget {
     final online = detail.onlineViewers ?? '';
     if (online.isNotEmpty && !rows.any((r) => r.value == online)) {
       rows.add((label: i18n('room_info_audience_online'), value: online));
+    }
+    // 贵宾/舰长/在线观众：与已有行数值相同时不重复展示（抖音/快手在线人数）
+    final vip = detail.vipFigureValue;
+    final vipKey = detail.vipFigureLabelKey;
+    if (vip.isNotEmpty && vipKey != null) {
+      final vipText = readableCount(vip);
+      final vipNumber = LiveRoom.parseAudienceNumber(vip);
+      if (!rows.any((r) => LiveRoom.parseAudienceNumber(r.value) == vipNumber)) {
+        rows.add((label: i18n(vipKey), value: vipText));
+      }
     }
     return rows;
   }

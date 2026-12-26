@@ -579,37 +579,129 @@ class MediaKitAdapter implements UnifiedPlayer {
 
   @override
   Future<void> setVolume(double volume) async {
-    // mpv volume 属性恒 ≤100（三次方曲线直接 >100 必然硬削波）；
-    // >1.0 的增益挪进 af 链 alimiter（level_in 放大 + 0dBFS 限幅防爆）。
     final boostVolume = volume > 1.0 + 1e-6 ? volume : null;
-    await _syncAf(boostVolume);
+    // 有 alimiter：>1.0 的增益挪进 af 链（放大 + 0dBFS 限幅防爆），mpv volume 恒
+    // ≤100（三次方曲线直接 >100 是硬削波）。没有 alimiter（安卓 / 电视的 libmpv）：
+    // 退回 mpv 自带的软件音量，见 [_setNativeBoostVolume]。
+    final limiterOn = (boostVolume != null && _limiterAvailable != false)
+        ? await _syncAf(boostVolume)
+        : await _syncAf(null);
+    if (boostVolume != null && !limiterOn) {
+      await _setNativeBoostVolume(volume);
+      return;
+    }
+    _nativeBoostLogged = false;
     final vol = (volume * 100).clamp(0.0, 100.0);
     await _player.setVolume(vol);
   }
 
-  /// 当前 af 链上生效的 boost 增益音量（null = 无增益）。用于与音量均衡开关组合。
-  double? _boostVolumeActive;
+  /// 内核没有 alimiter 时的增益：mpv 自带的软件音量。
+  ///
+  /// `volume` 属性可以超过 100，增益曲线同样是内核原生的 (volume/100)³，只是上限
+  /// 由 `volume-max` 决定（默认 130），所以先把上限抬到够用再设值。没有限幅器，
+  /// 超出 0dBFS 的部分在输出级硬削波。
+  Future<void> _setNativeBoostVolume(double volume) async {
+    final target = volume * 100;
+    final platform = _player.platform;
+    if (platform is! NativePlayer) {
+      await _player.setVolume(target.clamp(0.0, 100.0));
+      return;
+    }
+    try {
+      var applied = await _applyNativeVolume(platform, target);
+      if ((applied - target).abs() > 0.5 && _volumeMax > _kDefaultVolumeMax) {
+        // 上限已抬过却没生效（内核重置过 volume-max）：按默认值重抬一次
+        _volumeMax = _kDefaultVolumeMax;
+        applied = await _applyNativeVolume(platform, target);
+      }
+      if ((applied - target).abs() > 0.5) {
+        debugPrint('[MediaKit] native boost volume=$target not applied (got $applied, volume-max=$_volumeMax)');
+      } else if (!_nativeBoostLogged) {
+        // 增益段只在进入时记一行，手势连续拖动不刷屏
+        _nativeBoostLogged = true;
+        debugPrint('[MediaKit] native boost volume=$applied of volume-max=$_volumeMax');
+      }
+    } catch (e) {
+      debugPrint('[MediaKit] native boost volume=$target failed: $e');
+    }
+  }
+
+  /// 上限不够用时先抬 `volume-max`，再设 `volume`，返回内核读回的实际值。
+  Future<double> _applyNativeVolume(NativePlayer platform, double target) async {
+    if (target > _volumeMax) {
+      final next = math.max(target, 200.0).clamp(100.0, 1000.0).toDouble();
+      await platform.setProperty('volume-max', next.toStringAsFixed(0));
+      _volumeMax = next;
+    }
+    await platform.setProperty('volume', target.toStringAsFixed(1));
+    return double.tryParse(await platform.getProperty('volume')) ?? 0;
+  }
+
+  static const double _kDefaultVolumeMax = 130;
+
+  /// 当前已下发的 `volume-max`（mpv 默认 130）。
+  double _volumeMax = _kDefaultVolumeMax;
+
+  /// 本次增益段是否已记过生效日志（回落到 100% 以内后重新计）。
+  bool _nativeBoostLogged = false;
+
+  /// alimiter 滤镜是否可用：null = 尚未探测。
+  ///
+  /// 安卓 / 电视用的 libmpv（Predidit/libmpv-android-video-build，v1.2.7 与最新的
+  /// v1.3.2 都一样）FFmpeg 只编进了 volume / pan / equalizer / aresample 等少数
+  /// 音频滤镜，**没有 alimiter，也没有 loudnorm**。media_kit 设置 mpv 属性不检查
+  /// 返回码，滤镜链被内核拒绝时悄无声息——音量增强此前因此从未生效。
+  bool? _limiterAvailable;
+  final Set<String> _warnedMissingFilters = {};
 
   /// 统一 af 写入点：音量均衡开关（loudnorm）与音量增强（alimiter）组合。
   /// 值未变化时跳过——拖动音量时增益连续变化，重建滤镜链开销偏大。
-  Future<void> _syncAf(double? boostVolume) async {
+  ///
+  /// 返回 [boostVolume] 对应的 alimiter 是否真的在链上；不可用时由调用方改走
+  /// mpv 自带软件音量。
+  Future<bool> _syncAf(double? boostVolume) async {
     final normalize = SettingsService.to.player.enableVolumeNormalization.v;
     final parts = <String>[
       if (normalize) 'loudnorm=I=-16:LRA=11:TP=-1.5',
       if (boostVolume != null) _volumeBoostAf(boostVolume)!,
     ];
     final af = parts.join(',');
-    if (af == _currentAfValue) return;
-    _currentAfValue = af;
     _boostVolumeActive = boostVolume;
+    if (af == _currentAfValue) return boostVolume != null && (_limiterAvailable ?? false);
+
     final platform = _player.platform;
-    if (platform is! NativePlayer) return;
+    if (platform is! NativePlayer) return false;
+    _currentAfValue = af;
+    if (af.isEmpty) {
+      // 清空链不会失败，不必读回
+      await platform.setProperty('af', af);
+      return false;
+    }
     try {
       await platform.setProperty('af', af);
+      // media_kit 不检查 mpv 的返回码：滤镜不被内核支持时属性原样不动，读回核对
+      final applied = await platform.getProperty('af');
+      if (normalize && !applied.contains('loudnorm')) {
+        _warnMissingFilter('loudnorm', '音量均衡');
+      }
+      if (boostVolume != null) {
+        _limiterAvailable = applied.contains('alimiter');
+        if (!_limiterAvailable!) _warnMissingFilter('alimiter', '音量增强限幅');
+      }
+      return boostVolume != null && (_limiterAvailable ?? false);
     } catch (e) {
       debugPrint('[MediaKit] set af($af) failed: $e');
+      return false;
     }
   }
+
+  void _warnMissingFilter(String filter, String feature) {
+    if (!_warnedMissingFilters.add(filter)) return;
+    debugPrint('[MediaKit] 当前播放内核不含 $filter 滤镜，$feature 在此平台不可用或已降级');
+  }
+
+  /// 当前 af 链上生效的 boost 增益音量（null = 无增益）。用于与音量均衡开关组合。
+  double? _boostVolumeActive;
 
   String _currentAfValue = '';
 

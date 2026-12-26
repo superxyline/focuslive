@@ -268,10 +268,15 @@ class HuyaSite implements LiveSite {
     // 粉丝数在房间页 TT_PROFILE_INFO.fans，mp 接口不提供，与详情并行拉取；
     // 列表刷新（light）时卡片不展示粉丝数，跳过这次房间页抓取。
     final results = await Future.wait<dynamic>([
+      // `_` 毫秒时间戳 + no-cache：profileRoom 边缘节点有约 30 秒公共缓存，
+      // 不绕开的话刚开播 / 刚下播的房间会一直返回上一份状态（wzgrx 同款处理）。
       HttpClient.instance.getText(
         'https://mp.huya.com/cache.php?m=Live&do=profileRoom&roomid=$roomId&showSecret=1',
+        queryParameters: {'_': DateTime.now().millisecondsSinceEpoch.toString()},
         header: {
           'Accept': '*/*',
+          'Cache-Control': 'no-cache',
+          'Pragma': 'no-cache',
           'Origin': 'https://www.huya.com',
           'Referer': 'https://www.huya.com/',
           'Sec-Fetch-Dest': 'empty',

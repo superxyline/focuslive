@@ -84,3 +84,14 @@ class LiveSite {
     return (false, '当前平台暂不支持发送弹幕');
   }
 }
+
+/// 提供批量卡片接口的站点（关注列表刷新用），刷新器按 `is` 判断。
+///
+/// 不并进 [LiveSite]：各站点是 `implements LiveSite`，往基类加成员就得每个站点
+/// 都补一份实现。
+abstract class BatchRoomSite {
+  /// 批量读取多个房间的轻量详情。返回 identityKey → 详情，口径与
+  /// `LiveSite.getRoomDetail(light: true)` 一致；接口没有返回的房间不包含在
+  /// 结果里，由调用方改走单房间详情。抛异常表示整批失败，调用方同样回退。
+  Future<Map<String, LiveRoom>> getRoomDetailsBatch(List<LiveRoom> rooms);
+}
