@@ -1,6 +1,6 @@
 # Focus Live（专注直播）交接文档
 
-> 更新：2026-12-26。新对话请先通读本文。
+> 更新：2026-12-28。新对话请先通读本文。
 > 旧文档（`docs/` 下的 `README.md`、`BUILD_AND_RELEASE.md`、`PLATFORM_COMPATIBILITY.md`、`PERFORMANCE.md`、`TV_MODE_PLAN.md`、`WEBDAV.md` 等上游/历史文档）已于本次清理删除；本文是唯一交接文档，已吸收仍有效的关键信息。
 
 ## 0. 一句话现状
@@ -12,6 +12,7 @@
 - 平台：B站 / 斗鱼 / 虎牙 / 抖音 / 快手；一套 APK 三套 UI（手机 / 平板 / 电视）
 - 服务端 `nas/`：Node/Fastify + Vue3，**1.0.2** 已挂在 v2.8.2 Release（三端只随大功能更新）
 - **工作区干净，无未发版改动**。v2.8.5（2026-12-26）带走了第 2 节 8 项改动：2.1–2.4 手机实测通过；2.8 音量增强修复平板实测通过；**2.5 音量键同步 / 2.6 刷新提速 / 2.7 卡片动画只过了 `flutter analyze lib/`（零 error，61 条存量 warning/info），平板装了含改动的包但没有专门回归，手机 / 电视未装**
+- **未发版（待 v2.8.6）**：提交 `0f90ee0fb` —— B站直播间粉丝牌与高能榜（弹幕/醒目留言显示粉丝牌、进房自动佩戴、高能榜弹窗），详见 1.1；未打 tag、未构建发版
 
 ## 1. 版本历史
 
@@ -27,6 +28,37 @@
 - **v2.8.2 的 5 个 Release 资产**：3 个 APK + `focuslive-1.0.2.fpk` + `focus_live_portable_1.0.2.zip`（服务端 1.0.2）。
 - **v2.8.3 / v2.8.4 / v2.8.5 只有 3 个 APK**（服务端无改动）。
 - v2.8.5 更新日志完整版在根目录 `RELEASE_NOTES.md` 顶部；README 也有【v2.8.5】条目与「更新记录」章节。
+
+## 1.1 未发版功能（待 v2.8.6）：B站直播间粉丝牌与高能榜
+
+提交 `0f90ee0fb`（2026-12-27，未打 tag、未发版；`pubspec` 仍 `2.8.5+6057`）。**只改 B站，其他平台直播间不动**。
+
+### 1.1.1 聊天区显示粉丝牌（平板截图验证通过）
+- `lib/core/danmaku/bilibili_medal.dart`：统一解析三种 B站牌子结构 —— 弹幕新版 `info[0][15].user.medal`（带 v2 渐变配色）、弹幕旧版 `info[3]` 数组回退、礼物/醒目留言/榜单的 `medal_info`（字段两套命名混用都兼容）。
+- `lib/common/models/live_message.dart`：新增 `LiveMedal`（name/level/渐变起止色/等级底色/边框色/文字色/是否点亮/大航海等级/主播 uid/勋章 id）；`LiveMessage.medal`；`LivePlayController` 的 `rebuildMessageAsLocal` / `insertLocalDanmaku` 透传 medal。
+- `lib/common/widgets/fans_medal_badge.dart`：`FansMedalBadge`（B站样式「牌子名 | 等级」胶囊，优先平台 v2 渐变配色，无配色用默认蓝紫，未点亮置灰，牌子名斜体）。
+- `lib/modules/live_play/widgets/danmaku_list_view.dart`：弹幕列表每条消息前显示 `FansMedalBadge`（`Row` 包文字，不做 WidgetSpan）；`SuperChatCard` 用户名前显示粉丝牌。
+- 开关：`danmaku_settings_controller.dart` 新增 `showFansMedal`（默认 **true**，接入备份/恢复），设置页「弹幕设置 → 粉丝牌（B站）→ 聊天区显示粉丝牌」。
+
+### 1.1.2 进房自动佩戴粉丝牌（接口按社区脚本实现，未确认触发）
+- 开关 `autoWearFansMedal`（默认 **false**，接入备份/恢复）：设置页「弹幕设置 → 粉丝牌（B站）→ 进房自动佩戴粉丝牌（需登录，会改变全站佩戴）」。
+- `lib/core/site/bilibili_site.dart`：
+  - `getUserMedalInfo(LiveRoom detail)`：`fans_medal_info?target_id=<主播uid>` 查该主播名下我的牌子（`has_fans_medal` / `my_fans_medal` / `medal`）；`getInfoByUser?room_id=<真实房间号>&from=0&not_mock_enter_effect=1` 查当前全站佩戴 `data.medal.curr_weared.target_id / medal_id`。未登录（无 cookie / uid<=0）返回 null。
+  - `wearFansMedal(medalId)`：表单 `medal_id` + `csrf` + `csrf_token` + `visit_id`（csrf 取 cookie `bili_jct`），先试 `xlive/web-room/v1/fansMedal/wear`，失败再试 `xlive/app-ucenter/v1/fansMedal/wear`。
+- `lib/modules/live_play/controllers/live_play_controller.dart`：进房详情就绪后异步 `_autoWearFansMedal`（仅 B站 + 开关开 + 登录 + 名下有该主播牌子 + 当前佩戴的不是该主播牌子时佩戴；成功 Toast `fans_medal_worn`，失败只记日志；按 `platform:roomId` 去重，详情刷新不重复请求）。
+- 接口选型依据：Bilibili-API-collect（`fansMedal/wear`）与油猴脚本「B站直播|粉丝牌面板+进房自动换牌」（`fans_medal_info` + `getInfoByUser`）。**注意**：平板账号在测试房间（EdmundDZhang 5050）是否持有该主播牌子未知，未确认实际触发佩戴。
+
+### 1.1.3 高能榜（平板实测弹窗与日榜切换通过）
+- `lib/common/models/live_rank.dart`：`LiveRankType`（online_rank/contribution_rank、daily_rank/today_rank、weekly_rank/current_week_rank、monthly_rank/current_month_rank）、`LiveRankEntry`、`LiveRankList`。
+- `lib/core/site/bilibili_site.dart`：`getContributionRank(detail, type, page, pageSize)` → `xlive/general-interface/v1/rank/queryContributionRank`（`ruid/room_id/page/page_size/type/switch/platform=web/web_location=444.8`；游客可用，实测 code 0；解析 `item`、`count`、`count_text`、`tips_text`、`own_info`、`uinfo.base` 名字颜色/头像、`medal_info`、`guard_level`）。
+- `lib/modules/live_play/widgets/live_rank_dialog.dart`：`showLiveRankDialog` + `LiveRankDialog`（4 个页签按需请求；榜单人数用 `count_text`，为空时回退 `count`，再回退 `items.length`；显示自己名次、舰长/提督/总督标签、粉丝牌、分数）。
+- `lib/modules/live_play/widgets/live_room_info_page.dart`：`_hasContributionRank` 仅 `platform == bilibiliSite` 时显示「高能榜 >」入口 chip（弹幕区「直播间信息」tab 与长按房间卡片的信息弹窗共用 `LiveRoomInfoView`）。
+- 翻译键（zh/en 各 +18）：`rank_entry/rank_online/rank_daily/rank_weekly/rank_monthly/rank_people/rank_guard_captain/rank_guard_commander/rank_guard_governor/rank_load_failed/fans_medal_worn/fans_medal_group/show_fans_medal/show_fans_medal_hint/auto_wear_fans_medal/auto_wear_fans_medal_hint`。
+
+### 1.1.4 验证状态
+- 平板实测（2026-12-27）：B站直播间弹幕列表正常显示粉丝牌；信息页「高能榜」入口正常；高能榜弹窗正常（高能榜 9583 人、粉丝牌 + 舰长标签 + 分数），切日榜加载正常；弹幕设置页「粉丝牌（B站）」分组两个开关显示与切换正常；斗鱼直播间不显示粉丝牌（符合只改 B站）。
+- `flutter analyze lib/`：**零 error**，61 条存量 warning/info。
+- 2026-12-28 用户要求只改代码、不操作平板：之后的小修（`csrf` trim、榜单人数兜底）未再实机验证、未重新构建发版。
 
 ## 2. v2.8.5 新增功能（已发版，留作实现细节参考）
 
@@ -209,6 +241,7 @@ lib/tv/pages/{tv_play_page,tv_home_page}.dart
 | 弹幕渲染（flame_barrage 子包） | `plugins/flame_barrage/`、`lib/modules/live_play/widgets/video_player/video_controller_panel.dart`（`FlameBarrageWidget`） |
 | 弹幕设置页 / 弹幕列表 / 礼物卡 / SC 卡 | `lib/modules/live_play/widgets/danmaku_settings_page.dart`、`danmaku_list_view.dart`、`danmaku_message_actions.dart` |
 | 弹幕控制器 / 重复合并过滤 | `lib/modules/live_play/controllers/danmaku_controller.dart`、`repeated_danmaku_filter.dart` |
+| B站粉丝牌解析 / 徽章 / 高能榜 | `lib/core/danmaku/bilibili_medal.dart`、`lib/common/widgets/fans_medal_badge.dart`、`lib/common/models/live_rank.dart`、`lib/modules/live_play/widgets/live_rank_dialog.dart`、`lib/core/site/bilibili_site.dart`（`getContributionRank` / `getUserMedalInfo` / `wearFansMedal`） |
 | 弹幕平台解析（含贵宾数/礼物） | `lib/core/danmaku/{bilibili,douyu,huya,douyin,kuaishou}_danmaku.dart`、`huya_gift_catalog.dart`、`douyu_gift_catalog.dart` |
 | 礼物 emoji 兜底 | `lib/common/utils/gift_emoji.dart` |
 | 定时关闭 | `lib/modules/live_play/controllers/timer_controller.dart`、`widgets/room_timer_dialog.dart` |
@@ -263,9 +296,10 @@ lib/tv/pages/{tv_play_page,tv_home_page}.dart
 
 ## 9. 下一对话建议
 
-1. **v2.8.5 装机回归**：手机 / 电视装 v2.8.5 正式包（电视装 armeabi-v7a 包，需先重开网络调试），重点：音量键按下 App 音量提示是否跟随、B站 + 斗鱼关注列表刷新是否明显变快、开播 / 下播时卡片动画观感、TV 信息卡贵宾数、平板图钉 / 四标签宽屏不变、抖音 / 快手在线观众、玻璃竖栏
-2. 可选：安卓 / 电视音量增强的削波与音量均衡失效——换带完整 FFmpeg 滤镜的 libmpv 或自编译内核加入 alimiter / loudnorm（见 2.8）；换内核前可考虑在设置页把「音量均衡」标注为仅桌面端生效
-3. 可选：UI 轻快化方案 A（改全局 token 看观感，1–2 天）；关注页「可见时定时保活刷新」（未做，担心对虎牙 / 抖音 / 快手逐房间请求的频率）
+1. **发 v2.8.6**：带上 `0f90ee0fb`（B站粉丝牌与高能榜，见 1.1），升 `2.8.6+6058`、补 RELEASE_NOTES/README、三架构 APK、tag 双推、复制 `_release_285/` → `_release_286/`
+2. **v2.8.5 装机回归**：手机 / 电视装 v2.8.5 正式包（电视装 armeabi-v7a 包，需先重开网络调试），重点：音量键按下 App 音量提示是否跟随、B站 + 斗鱼关注列表刷新是否明显变快、开播 / 下播时卡片动画观感、TV 信息卡贵宾数、平板图钉 / 四标签宽屏不变、抖音 / 快手在线观众、玻璃竖栏
+3. 可选：安卓 / 电视音量增强的削波与音量均衡失效——换带完整 FFmpeg 滤镜的 libmpv 或自编译内核加入 alimiter / loudnorm（见 2.8）；换内核前可考虑在设置页把「音量均衡」标注为仅桌面端生效
+4. 可选：UI 轻快化方案 A（改全局 token 看观感，1–2 天）；关注页「可见时定时保活刷新」（未做，担心对虎牙 / 抖音 / 快手逐房间请求的频率）
 
 ## 10. 协作约定
 
