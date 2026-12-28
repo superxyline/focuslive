@@ -11,6 +11,7 @@ import 'package:pure_live/core/interface/live_site.dart';
 import 'package:pure_live/core/common/convert_helper.dart';
 import 'package:pure_live/core/interface/live_danmaku.dart';
 import 'package:pure_live/core/danmaku/bilibili_danmaku.dart';
+import 'package:pure_live/core/danmaku/bilibili_medal.dart';
 import 'package:pure_live/modules/live_play/controllers/player_controller.dart';
 import 'package:pure_live/player/utils/cdn_speed_test.dart';
 
@@ -1222,26 +1223,30 @@ class BiliBiliSite implements LiveSite, BatchRoomSite {
     return items;
   }
 
-  /// 读取直播间舰长数：guardTab/topList 的 data.info.num 为守护总数。
-  Future<int?> getVipCount(LiveRoom detail) async {
-    try {
-      final args = detail.danmakuData;
-      var roomId = args is BiliBiliDanmakuArgs
-          ? args.roomId
-          : int.tryParse(detail.roomId ?? '') ?? 0;
-      var uid = int.tryParse(detail.userId ?? '') ?? 0;
-      if (roomId <= 0 || uid <= 0) {
-        // getInfoByRoom 未带 uid 时用 get_info 兜底（同时拿到真实房间号）
-        final info = await HttpClient.instance.getJson(
-          "https://api.live.bilibili.com/room/v1/Room/get_info",
-          queryParameters: {"room_id": detail.roomId ?? ''},
-          header: await getHeader(),
-        );
-        if ((asT<int?>(info["code"]) ?? -1) != 0) return null;
+  /// 直播间真实房间号与主播 uid：详情缺 uid 时用 get_info 兜底（同时拿到真实房间号）。
+  Future<(int roomId, int anchorUid)> _resolveRoomAndAnchor(LiveRoom detail) async {
+    final args = detail.danmakuData;
+    var roomId = args is BiliBiliDanmakuArgs ? args.roomId : int.tryParse(detail.roomId ?? '') ?? 0;
+    var uid = int.tryParse(detail.userId ?? '') ?? 0;
+    if (roomId <= 0 || uid <= 0) {
+      final info = await HttpClient.instance.getJson(
+        "https://api.live.bilibili.com/room/v1/Room/get_info",
+        queryParameters: {"room_id": detail.roomId ?? ''},
+        header: await getHeader(),
+      );
+      if ((asT<int?>(info["code"]) ?? -1) == 0) {
         final data = info["data"];
         uid = asT<int?>(data?["uid"]) ?? uid;
         roomId = asT<int?>(data?["room_id"]) ?? roomId;
       }
+    }
+    return (roomId, uid);
+  }
+
+  /// 读取直播间舰长数：guardTab/topList 的 data.info.num 为守护总数。
+  Future<int?> getVipCount(LiveRoom detail) async {
+    try {
+      final (roomId, uid) = await _resolveRoomAndAnchor(detail);
       if (roomId <= 0 || uid <= 0) return null;
       final result = await HttpClient.instance.getJson(
         "https://api.live.bilibili.com/xlive/app-room/v2/guardTab/topList",
@@ -1259,6 +1264,160 @@ class BiliBiliSite implements LiveSite, BatchRoomSite {
       debugPrint('Bilibili guard count failed: $e');
       return null;
     }
+  }
+
+  /// 直播间贡献榜（在线榜即「高能榜」，另有日 / 周 / 月榜）。游客可用，实测不需要签名。
+  /// 请求失败或被风控返回 null。
+  Future<LiveRankList?> getContributionRank(
+    LiveRoom detail, {
+    LiveRankType type = LiveRankType.online,
+    int page = 1,
+    int pageSize = 50,
+  }) async {
+    try {
+      final (roomId, anchorUid) = await _resolveRoomAndAnchor(detail);
+      if (roomId <= 0 || anchorUid <= 0) return null;
+      final result = await HttpClient.instance.getJson(
+        "https://api.live.bilibili.com/xlive/general-interface/v1/rank/queryContributionRank",
+        queryParameters: {
+          "ruid": anchorUid.toString(),
+          "room_id": roomId.toString(),
+          "page": page.toString(),
+          "page_size": pageSize.toString(),
+          "type": type.type,
+          "switch": type.switchValue,
+          "platform": "web",
+          "web_location": "444.8",
+        },
+        header: await getHeader(),
+      );
+      if ((asT<int?>(result["code"]) ?? -1) != 0) return null;
+      final data = result["data"];
+      if (data is! Map) return null;
+
+      LiveRankEntry? parseEntry(dynamic item) {
+        if (item is! Map) return null;
+        final uinfo = item["uinfo"];
+        final base = uinfo is Map ? uinfo["base"] : null;
+        var face = item["face"]?.toString() ?? '';
+        if (face.isEmpty && base is Map) face = base["face"]?.toString() ?? '';
+        if (face.isNotEmpty && !face.contains('@')) face = '$face@80w.jpg';
+        final rawColor = base is Map ? base["name_color_str"]?.toString() ?? '' : '';
+        final colorValue = asT<int?>(base is Map ? base["name_color"] : null) ?? 0;
+        return LiveRankEntry(
+          rank: asT<int?>(item["rank"]) ?? 0,
+          uid: item["uid"]?.toString() ?? '',
+          name: item["name"]?.toString() ?? '',
+          face: face,
+          score: asT<int?>(item["score"]) ?? 0,
+          medal: parseBiliMedalInfo(item["medal_info"]) ?? parseBiliMedalInfo(uinfo is Map ? uinfo["medal"] : null),
+          guardLevel: asT<int?>(item["guard_level"]) ?? 0,
+          nameColor: rawColor.startsWith('#')
+              ? rawColor
+              : (colorValue > 0 ? '#${colorValue.toRadixString(16).padLeft(6, '0').toUpperCase()}' : ''),
+        );
+      }
+
+      final rawItems = data["item"];
+      final items = <LiveRankEntry>[];
+      if (rawItems is List) {
+        for (final item in rawItems) {
+          final entry = parseEntry(item);
+          if (entry != null) items.add(entry);
+        }
+      }
+      final own = parseEntry(data["own_info"]);
+      return LiveRankList(
+        items: items,
+        count: asT<int?>(data["count"]) ?? items.length,
+        countText: data["count_text"]?.toString() ?? '',
+        tips: data["tips_text"]?.toString() ?? '',
+        me: own != null && own.rank > 0 ? own : null,
+      );
+    } catch (e) {
+      debugPrint('Bilibili contribution rank failed: $e');
+      return null;
+    }
+  }
+
+  /// 当前账号在某直播间主播名下的粉丝牌与全站当前佩戴状态；未登录返回 null。
+  ///
+  /// - `fans_medal_info`：该主播名下我的牌子（`my_fans_medal` / `medal`）
+  /// - `getInfoByUser`：当前全站佩戴的牌子 `data.medal.curr_weared`（target_id / medal_id）
+  Future<({LiveMedal? medal, int wearingAnchorUid, int wearingMedalId})?> getUserMedalInfo(LiveRoom detail) async {
+    if (cookie.trim().isEmpty || userId <= 0) return null;
+    try {
+      final (roomId, anchorUid) = await _resolveRoomAndAnchor(detail);
+      if (anchorUid <= 0) return null;
+      final header = await getHeader();
+      final mine = await HttpClient.instance.getJson(
+        "https://api.live.bilibili.com/xlive/app-ucenter/v1/fansMedal/fans_medal_info",
+        queryParameters: {"target_id": anchorUid.toString()},
+        header: header,
+      );
+      LiveMedal? medal;
+      if ((asT<int?>(mine["code"]) ?? -1) == 0) {
+        final data = mine["data"];
+        if (data is Map && data["has_fans_medal"] != false) {
+          medal = parseBiliMedalInfo(data["my_fans_medal"]) ?? parseBiliMedalInfo(data["medal"]);
+        }
+      }
+      var wearingAnchorUid = 0;
+      var wearingMedalId = 0;
+      if (roomId > 0) {
+        final info = await HttpClient.instance.getJson(
+          "https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByUser",
+          queryParameters: {"room_id": roomId.toString(), "from": "0", "not_mock_enter_effect": "1"},
+          header: header,
+        );
+        if ((asT<int?>(info["code"]) ?? -1) == 0) {
+          final data = info["data"];
+          final medalBox = data is Map ? data["medal"] : null;
+          final weared = medalBox is Map ? medalBox["curr_weared"] : null;
+          if (weared is Map) {
+            wearingAnchorUid = asT<int?>(weared["target_id"]) ?? 0;
+            wearingMedalId = asT<int?>(weared["medal_id"]) ?? 0;
+          }
+        }
+      }
+      return (medal: medal, wearingAnchorUid: wearingAnchorUid, wearingMedalId: wearingMedalId);
+    } catch (e) {
+      debugPrint('Bilibili user medal info failed: $e');
+      return null;
+    }
+  }
+
+  /// 佩戴粉丝牌（会改变账号在全站的佩戴状态）。返回 (是否成功, 提示)。
+  Future<(bool, String)> wearFansMedal(int medalId) async {
+    if (medalId <= 0) return (false, '');
+    final csrf = RegExp(r'bili_jct=([^;]+)').firstMatch(cookie)?.group(1)?.trim() ?? '';
+    if (csrf.isEmpty) {
+      return (false, '请先在设置中登录B站账号');
+    }
+    final header = await getHeader();
+    final data = <String, dynamic>{
+      'medal_id': medalId,
+      'csrf': csrf,
+      'csrf_token': csrf,
+      'visit_id': '',
+    };
+    // 网页端接口优先，App 端接口兜底
+    var message = '';
+    for (final url in const [
+      'https://api.live.bilibili.com/xlive/web-room/v1/fansMedal/wear',
+      'https://api.live.bilibili.com/xlive/app-ucenter/v1/fansMedal/wear',
+    ]) {
+      try {
+        final result = await HttpClient.instance.postJson(url, header: header, data: data, formUrlEncoded: true);
+        if (result is Map && result['code'] == 0) return (true, '');
+        final msg = result is Map ? result['message']?.toString() ?? '' : '';
+        final code = result is Map ? result['code'] : '?';
+        message = msg.isNotEmpty ? '$msg（code=$code）' : 'code=$code';
+      } catch (e) {
+        message = '$e';
+      }
+    }
+    return (false, message.isEmpty ? '佩戴失败' : '佩戴失败：$message');
   }
 
   @override
@@ -1300,7 +1459,7 @@ class BiliBiliSite implements LiveSite, BatchRoomSite {
   @override
   Future<(bool, String)> sendDanmaku({required String roomId, required String message}) async {
     try {
-      final csrf = RegExp(r'bili_jct=([^;]+)').firstMatch(cookie)?.group(1) ?? '';
+      final csrf = RegExp(r'bili_jct=([^;]+)').firstMatch(cookie)?.group(1)?.trim() ?? '';
       if (csrf.isEmpty) {
         return (false, '请先在设置中登录B站账号');
       }

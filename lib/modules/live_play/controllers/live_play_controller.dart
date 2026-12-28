@@ -442,6 +442,7 @@ class LivePlayController extends GetxController
       userLevel: src.userLevel,
       fansLevel: src.fansLevel,
       fansName: src.fansName,
+      medal: src.medal,
       isLocal: src.isLocal,
       messageId: src.messageId,
       sentAt: src.sentAt,
@@ -538,6 +539,37 @@ class LivePlayController extends GetxController
     final current = state.value.room.detail;
     if (current == null || current.roomId != room.roomId || current.platform != room.platform) return;
     updateRoom(detail: current.copyWith(vipCount: '$count'));
+  }
+
+  /// 已经查过自动佩戴的房间（平台:房间号），同一房间的详情刷新不重复查询。
+  String _autoWearMedalCheckedRoom = '';
+
+  /// 进房自动佩戴粉丝牌（设置开关，仅 B站、需登录）：名下有本主播的牌子而当前
+  /// 戴的不是它，就调佩戴接口；没有牌子或已经戴着时不动。失败只记日志，不打扰观看。
+  Future<void> _autoWearFansMedal(LiveRoom room, int loadEpoch) async {
+    if (!SettingsService.to.danmaku.autoWearFansMedal.v) return;
+    if (room.platform != Sites.bilibiliSite) return;
+    final liveSite = currentSite.liveSite;
+    if (liveSite is! BiliBiliSite) return;
+    final anchorUid = int.tryParse(room.userId ?? '') ?? 0;
+    if (anchorUid <= 0) return;
+    final roomKey = '${room.platform}:${room.roomId}';
+    if (_autoWearMedalCheckedRoom == roomKey) return;
+    _autoWearMedalCheckedRoom = roomKey;
+
+    final status = await liveSite.getUserMedalInfo(room);
+    if (!_isRoomLoadCurrent(loadEpoch, room.roomId ?? '', room.platform)) return;
+    final lookup = status?.medal;
+    // 没有这位主播的牌子，或当前全站戴的就是这位主播的牌子：不动
+    if (lookup == null || lookup.id <= 0) return;
+    if (status!.wearingAnchorUid == anchorUid) return;
+    final (ok, info) = await liveSite.wearFansMedal(lookup.id);
+    if (isClosed) return;
+    if (ok) {
+      ToastUtil.show(i18n('fans_medal_worn', args: {'name': lookup.name}));
+    } else {
+      debugPrint('[Bilibili] auto wear fans medal failed: $info');
+    }
   }
 
   Future<void> _onRoomPlaybackTimerEnded() async {
@@ -650,6 +682,7 @@ class LivePlayController extends GetxController
       userId: msg.userId,
       messageId: msg.messageId,
       sentAt: msg.sentAt,
+      medal: msg.medal,
       isLocal: true,
       data: msg.data,
     );
@@ -824,6 +857,7 @@ class LivePlayController extends GetxController
       userLevel: msg.userLevel,
       fansLevel: msg.fansLevel,
       fansName: msg.fansName,
+      medal: msg.medal,
       isLocal: msg.isLocal,
       messageId: msg.messageId,
       sentAt: sentAt ?? msg.sentAt,
@@ -1006,6 +1040,8 @@ class LivePlayController extends GetxController
       // B站舰长数：详情接口不含，进房后异步补一次（不阻塞起播）
       if (liveRoom.status == true || liveRoom.isRecord == true) {
         unawaited(_loadVipCount(liveRoom, loadEpoch));
+        // 进房自动佩戴粉丝牌（开关默认关）
+        unawaited(_autoWearFansMedal(liveRoom, loadEpoch));
       }
       // 观看历史：详情就绪后记录（信息完整、幂等置顶），进房即留痕。
       SettingsService.to.fav.recordWatchHistory(liveRoom);

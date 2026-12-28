@@ -2,6 +2,7 @@ import 'package:remixicon/remixicon.dart';
 import 'package:pure_live/common/index.dart';
 import 'package:pure_live/common/widgets/common_avatar.dart';
 import 'package:pure_live/modules/live_play/controllers/live_play_controller.dart';
+import 'package:pure_live/modules/live_play/widgets/live_rank_dialog.dart';
 
 /// 直播间信息展示（弹幕区 tab 与长按菜单对话框共用）。
 /// 只消费详情接口已解析进 LiveRoom 的字段，不做网络请求。
@@ -66,6 +67,34 @@ class LiveRoomInfoView extends StatelessWidget {
       }
     }
     return rows;
+  }
+
+  /// 贡献榜（高能榜）入口：目前只有 B站有这个接口
+  bool get _hasContributionRank => detail.platform == Sites.bilibiliSite;
+
+  Widget _rankEntryChip(BuildContext context, ThemeData theme) {
+    final accent = theme.colorScheme.primary;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => showLiveRankDialog(context, detail),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: theme.brightness == Brightness.dark ? 0.18 : 0.10),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: accent.withValues(alpha: 0.4), width: 0.8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Remix.trophy_line, size: 13, color: accent),
+            const SizedBox(width: 4),
+            Text(i18n('rank_entry'), style: AppTextStyles.t11.copyWith(color: accent, fontWeight: FontWeight.w700)),
+            Icon(Remix.arrow_right_s_line, size: 14, color: accent),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -150,12 +179,13 @@ class LiveRoomInfoView extends StatelessWidget {
               ),
             ),
           ],
-          if (rows.isNotEmpty) ...[
+          if (rows.isNotEmpty || _hasContributionRank) ...[
             const SizedBox(height: 14),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
+                if (_hasContributionRank) _rankEntryChip(context, theme),
                 for (final row in rows)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),

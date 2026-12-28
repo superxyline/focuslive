@@ -390,7 +390,7 @@ class DanmakuItem extends StatelessWidget {
       // Obx 回调内同步读取开关，保证切换时重建；卡片内部自己订阅主题色设置
       return Obx(() {
         if (!SettingsService.to.danmaku.showSuperChat.v) return _buildChatItem(context);
-        return SuperChatCard(sc: danmaku.data as LiveSuperChatMessage);
+        return SuperChatCard(sc: danmaku.data as LiveSuperChatMessage, medal: danmaku.medal);
       });
     }
     if (danmaku.type == LiveMessageType.gift && danmaku.data is Map) {
@@ -444,41 +444,54 @@ class DanmakuItem extends StatelessWidget {
                 ),
 
                 Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onSecondaryTap: () => _showActions(context),
-                    onLongPress: () => _showActions(context),
-                    onDoubleTap: _copyMessage,
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          if (marked) ...[
-                            const WidgetSpan(
-                              alignment: PlaceholderAlignment.middle,
-                              child: Padding(
-                                padding: EdgeInsets.only(right: 4),
-                                child: Icon(Icons.star_rounded, size: 14, color: Color(0xFFFFD166)),
-                              ),
-                            ),
-                          ],
-                          TextSpan(
-                            text: "${danmaku.userName}: ",
-                            style: AppTextStyles.t14.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: marked ? highlightColor : textColor,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 粉丝牌排在文字外面（不做成 WidgetSpan），弹幕文本仍是纯文本布局
+                      if (dmSettings.showFansMedal.v && danmaku.medal != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2, right: 5),
+                          child: FansMedalBadge(medal: danmaku.medal!),
+                        ),
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onSecondaryTap: () => _showActions(context),
+                          onLongPress: () => _showActions(context),
+                          onDoubleTap: _copyMessage,
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                if (marked) ...[
+                                  const WidgetSpan(
+                                    alignment: PlaceholderAlignment.middle,
+                                    child: Padding(
+                                      padding: EdgeInsets.only(right: 4),
+                                      child: Icon(Icons.star_rounded, size: 14, color: Color(0xFFFFD166)),
+                                    ),
+                                  ),
+                                ],
+                                TextSpan(
+                                  text: "${danmaku.userName}: ",
+                                  style: AppTextStyles.t14.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: marked ? highlightColor : textColor,
+                                  ),
+                                ),
+                                TextSpan(
+                                  children: parseEmojis(danmaku.message, AppTextStyles.t14.fontSize!, textColor),
+                                  style: AppTextStyles.t14.copyWith(
+                                    height: 1.45,
+                                    fontWeight: FontWeight.w500,
+                                    color: textColor,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          TextSpan(
-                            children: parseEmojis(danmaku.message, AppTextStyles.t14.fontSize!, textColor),
-                            style: AppTextStyles.t14.copyWith(
-                              height: 1.45,
-                              fontWeight: FontWeight.w500,
-                              color: textColor,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ],
@@ -493,7 +506,10 @@ class DanmakuItem extends StatelessWidget {
 class SuperChatCard extends StatelessWidget {
   final LiveSuperChatMessage sc;
 
-  const SuperChatCard({super.key, required this.sc});
+  /// 发送者的粉丝牌（随「显示粉丝牌」开关显隐）
+  final LiveMedal? medal;
+
+  const SuperChatCard({super.key, required this.sc, this.medal});
 
   Color _color(String? hex, Color fallback) {
     if (hex == null || hex.isEmpty) return fallback;
@@ -581,28 +597,38 @@ class SuperChatCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Stack(
+                      Row(
                         children: [
-                          // 黑色描底层：保证任何背景色下用户名都清晰可见
-                          Text(
-                            sc.userName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              foreground: Paint()
-                                ..style = PaintingStyle.stroke
-                                ..strokeWidth = 3
-                                ..strokeJoin = StrokeJoin.round
-                                ..color = Colors.black,
+                          if (medal != null && SettingsService.to.danmaku.showFansMedal.v) ...[
+                            FansMedalBadge(medal: medal!),
+                            const SizedBox(width: 5),
+                          ],
+                          Expanded(
+                            child: Stack(
+                              children: [
+                                // 黑色描底层：保证任何背景色下用户名都清晰可见
+                                Text(
+                                  sc.userName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    foreground: Paint()
+                                      ..style = PaintingStyle.stroke
+                                      ..strokeWidth = 3
+                                      ..strokeJoin = StrokeJoin.round
+                                      ..color = Colors.black,
+                                  ),
+                                ),
+                                Text(
+                                  sc.userName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: nameColor, fontWeight: FontWeight.w700, fontSize: 14),
+                                ),
+                              ],
                             ),
-                          ),
-                          Text(
-                            sc.userName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: nameColor, fontWeight: FontWeight.w700, fontSize: 14),
                           ),
                         ],
                       ),

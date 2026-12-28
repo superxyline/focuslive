@@ -1116,5 +1116,21 @@
   "room_playback_timer_tap_to_stop": "Tap to cancel timer",
   "room_info_vip_guest": "Guests",
   "room_info_vip_guard": "Captains",
-  "room_info_vip_online": "Viewers"
+  "room_info_vip_online": "Viewers",
+  "rank_entry": "Ranking",
+  "rank_online": "Online",
+  "rank_daily": "Daily",
+  "rank_weekly": "Weekly",
+  "rank_monthly": "Monthly",
+  "rank_people": "people",
+  "rank_guard_captain": "Captain",
+  "rank_guard_commander": "Commander",
+  "rank_guard_governor": "Governor",
+  "rank_load_failed": "Failed to load ranking",
+  "fans_medal_worn": "Wearing fans medal \"{name}\"",
+  "fans_medal_group": "Fans medal (Bilibili)",
+  "show_fans_medal": "Show fans medal in chat",
+  "show_fans_medal_hint": "Show the sender's fans medal in the danmaku list and super chats",
+  "auto_wear_fans_medal": "Auto-wear fans medal on entering room",
+  "auto_wear_fans_medal_hint": "Auto-wear your medal for the streamer when entering a Bilibili room (requires login; changes your site-wide medal)"
 }

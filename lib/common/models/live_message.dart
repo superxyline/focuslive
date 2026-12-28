@@ -30,6 +30,63 @@ class LiveVipCount {
   final int value;
 }
 
+/// 粉丝牌（B站粉丝勋章）。弹幕 / 醒目留言的发送者与榜单条目共用。
+///
+/// 颜色一律是 ARGB 整数，0 表示平台未提供（渲染时用默认配色）；
+/// 模型层不依赖 Flutter，界面里再转成 Color。
+class LiveMedal {
+  const LiveMedal({
+    required this.name,
+    required this.level,
+    this.colorStart = 0,
+    this.colorEnd = 0,
+    this.colorLevel = 0,
+    this.colorBorder = 0,
+    this.colorText = 0,
+    this.isLight = true,
+    this.guardLevel = 0,
+    this.anchorUid = 0,
+    this.id = 0,
+  });
+
+  /// 牌子名
+  final String name;
+
+  /// 牌子等级
+  final int level;
+
+  /// 牌子名区域的渐变起止色
+  final int colorStart;
+  final int colorEnd;
+
+  /// 等级数字区域的底色
+  final int colorLevel;
+
+  /// 边框色
+  final int colorBorder;
+
+  /// 牌子名文字色
+  final int colorText;
+
+  /// 是否点亮（今天没和主播互动的牌子是熄灭的）
+  final bool isLight;
+
+  /// 牌子上的大航海等级：0 无 / 3 舰长 / 9 提督 / 15 总督
+  final int guardLevel;
+
+  /// 所属主播 uid
+  final int anchorUid;
+
+  /// 勋章 id（佩戴接口用）
+  final int id;
+
+  /// 名字或等级缺失的空牌子（旧协议下没牌子时给空数组，个别包给 level=0）
+  bool get isEmpty => name.trim().isEmpty || level <= 0;
+
+  @override
+  String toString() => '$name $level';
+}
+
 class LiveMessage {
   /// 消息类型
   final LiveMessageType type;
@@ -57,6 +114,9 @@ class LiveMessage {
 
   /// 粉丝牌子名
   final String fansName;
+
+  /// 发送者佩戴的粉丝牌（平台未下发或发送者没有牌子时为 null）
+  final LiveMedal? medal;
   final bool isLocal;
 
   /// Stable identifier supplied by the platform when available. It is used to
@@ -78,6 +138,7 @@ class LiveMessage {
     this.userLevel = "",
     this.fansLevel = "",
     this.fansName = "",
+    this.medal,
     this.isLocal = false,
     this.messageId = "",
     this.sentAt,

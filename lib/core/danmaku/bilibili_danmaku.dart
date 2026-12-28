@@ -8,6 +8,7 @@ import 'package:brotli/brotli.dart';
 
 import '../common/binary_writer.dart';
 import 'bilibili_gift_v2.dart';
+import 'bilibili_medal.dart';
 
 import 'package:pure_live/core/common/core_log.dart';
 import 'package:pure_live/common/models/live_message.dart';
@@ -378,6 +379,11 @@ class BiliBiliDanmaku implements LiveDanmaku {
             final sentAt = rawTimestamp == null
                 ? null
                 : DateTime.fromMillisecondsSinceEpoch(rawTimestamp > 100000000000 ? rawTimestamp : rawTimestamp * 1000);
+            // 粉丝牌：新版在 info[0][15].user.medal（带 v2 配色），旧版 info[3] 数组仍同时下发，作回退
+            final richUser = _richInfo(metadata)?['user'];
+            final medal =
+                parseBiliUserMedal(richUser is Map ? richUser['medal'] : null) ??
+                parseBiliLegacyMedalInfo(obj["info"].length > 3 ? obj["info"][3] : null);
             var liveMsg = LiveMessage(
               type: LiveMessageType.chat,
               userName: username,
@@ -386,6 +392,9 @@ class BiliBiliDanmaku implements LiveDanmaku {
               color: color == 0 ? LiveMessageColor.white : LiveMessageColor.numberToColor(color),
               messageId: rawNonce.isEmpty ? '' : 'bilibili:$rawNonce',
               sentAt: sentAt,
+              medal: medal,
+              fansName: medal?.name ?? '',
+              fansLevel: medal?.level.toString() ?? '',
             );
             onMessage?.call(liveMsg);
           }
@@ -419,12 +428,21 @@ class BiliBiliDanmaku implements LiveDanmaku {
           userName: obj["data"]["user_info"]["uname"].toString(),
           platform: Sites.bilibiliSite,
         );
+        // 粉丝牌位置随版本变过：user_info.medal_info（旧）/ data.medal_info / data.uinfo_medal
+        final scData = obj["data"];
+        final scUserInfo = scData is Map ? scData["user_info"] : null;
+        final scMedal = scData is! Map
+            ? null
+            : parseBiliMedalInfo(scData["uinfo_medal"]) ??
+                  parseBiliMedalInfo(scData["medal_info"]) ??
+                  parseBiliMedalInfo(scUserInfo is Map ? scUserInfo["medal_info"] : null);
         var liveMsg = LiveMessage(
           type: LiveMessageType.superChat,
           userName: "SUPER_CHAT_MESSAGE",
           message: "SUPER_CHAT_MESSAGE",
           color: LiveMessageColor.white,
           data: sc,
+          medal: scMedal,
         );
         onMessage?.call(liveMsg);
       } else if (cmd == "SEND_GIFT") {
@@ -533,7 +551,8 @@ class BiliBiliDanmaku implements LiveDanmaku {
     );
   }
 
-  String _preferredBilibiliUserName(dynamic packet, List<dynamic> metadata, String legacyName) {
+  /// 弹幕 info[0][15] 的富信息对象（部分包给的是 JSON 字符串），拿不到返回 null。
+  Map? _richInfo(List<dynamic> metadata) {
     dynamic richInfo;
     if (metadata.length > 15) richInfo = metadata[15];
     if (richInfo is String && richInfo.trimLeft().startsWith('{')) {
@@ -543,6 +562,11 @@ class BiliBiliDanmaku implements LiveDanmaku {
         richInfo = null;
       }
     }
+    return richInfo is Map ? richInfo : null;
+  }
+
+  String _preferredBilibiliUserName(dynamic packet, List<dynamic> metadata, String legacyName) {
+    final richInfo = _richInfo(metadata);
 
     String readName(dynamic root) {
       if (root is! Map) return '';

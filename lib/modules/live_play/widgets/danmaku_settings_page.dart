@@ -591,6 +591,28 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsContent> {
               ],
             ),
             const SizedBox(height: 20),
+            context.buildGroupTitle(i18n('fans_medal_group')),
+            const SizedBox(height: 8),
+            reactiveCard(
+              () => [
+                _switch(
+                  theme,
+                  title: i18n('show_fans_medal'),
+                  subtitle: i18n('show_fans_medal_hint'),
+                  value: SettingsService.to.danmaku.showFansMedal.v,
+                  onChanged: (v) => SettingsService.to.danmaku.showFansMedal.v = v,
+                  labelColor: labelColor,
+                ),
+                _switch(
+                  theme,
+                  title: i18n('auto_wear_fans_medal'),
+                  subtitle: i18n('auto_wear_fans_medal_hint'),
+                  value: SettingsService.to.danmaku.autoWearFansMedal.v,
+                  onChanged: (v) => SettingsService.to.danmaku.autoWearFansMedal.v = v,
+                  labelColor: labelColor,
+                ),
+              ],
+            ),
 
             if (widget.includePipSettings) const PipDanmakuSettingsSection(),
             SizedBox(height: isEmbedded ? 12 : 24),

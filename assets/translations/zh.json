@@ -1167,5 +1167,21 @@
   "room_playback_timer_tap_to_stop": "点击关闭定时关闭",
   "room_info_vip_guest": "贵宾",
   "room_info_vip_guard": "舰长",
-  "room_info_vip_online": "在线观众"
+  "room_info_vip_online": "在线观众",
+  "rank_entry": "高能榜",
+  "rank_online": "高能榜",
+  "rank_daily": "日榜",
+  "rank_weekly": "周榜",
+  "rank_monthly": "月榜",
+  "rank_people": "人",
+  "rank_guard_captain": "舰长",
+  "rank_guard_commander": "提督",
+  "rank_guard_governor": "总督",
+  "rank_load_failed": "榜单加载失败",
+  "fans_medal_worn": "已佩戴粉丝牌「{name}」",
+  "fans_medal_group": "粉丝牌（B站）",
+  "show_fans_medal": "聊天区显示粉丝牌",
+  "show_fans_medal_hint": "弹幕列表与醒目留言显示发送者的粉丝牌",
+  "auto_wear_fans_medal": "进房自动佩戴粉丝牌",
+  "auto_wear_fans_medal_hint": "进入B站直播间时，名下有该主播的粉丝牌就自动佩戴（需登录，会改变全站佩戴）"
 }

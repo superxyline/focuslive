@@ -116,6 +116,10 @@ class DanmakuSettingsController extends GetxController {
   final RxBool showBlockedDanmakuCount = hiveBool('showBlockedDanmakuCount', true);
   /// 重复弹幕合并时显示合并次数（原文 ×N）
   final RxBool collapseRepeatedShowCount = hiveBool('collapseRepeatedShowCount', true);
+  /// 弹幕列表 / 醒目留言显示发送者的粉丝牌（B站）
+  final RxBool showFansMedal = hiveBool('showFansMedal', true);
+  /// 进入 B站直播间时，名下有该主播的粉丝牌就自动佩戴（需登录）
+  final RxBool autoWearFansMedal = hiveBool('autoWearFansMedal', false);
 
   // ---- 平台主题色（礼物卡片 / 醒目留言卡片）----
   /// 礼物卡片使用平台主题色（关闭后仍按礼物图标主色着色）
@@ -312,6 +316,8 @@ class DanmakuSettingsController extends GetxController {
       'markedDanmakuUsers': markedDanmakuUsers.v,
       'showBlockedDanmakuCount': showBlockedDanmakuCount.v,
       'collapseRepeatedShowCount': collapseRepeatedShowCount.v,
+      'showFansMedal': showFansMedal.v,
+      'autoWearFansMedal': autoWearFansMedal.v,
       'giftCardPlatformTheme': giftCardPlatformTheme.v,
       'superChatPlatformTheme': superChatPlatformTheme.v,
       'enablePipDanmaku': enablePipDanmaku.v,
@@ -380,6 +386,8 @@ class DanmakuSettingsController extends GetxController {
     markedDanmakuUsers.v = List<String>.from(json['markedDanmakuUsers'] ?? const <String>[]);
     showBlockedDanmakuCount.v = json['showBlockedDanmakuCount'] ?? true;
     collapseRepeatedShowCount.v = json['collapseRepeatedShowCount'] ?? true;
+    showFansMedal.v = json['showFansMedal'] ?? true;
+    autoWearFansMedal.v = json['autoWearFansMedal'] ?? false;
     giftCardPlatformTheme.v = json['giftCardPlatformTheme'] ?? true;
     superChatPlatformTheme.v = json['superChatPlatformTheme'] ?? true;
     enablePipDanmaku.v = json['enablePipDanmaku'] ?? defaultEnablePipDanmaku;
@@ -457,6 +465,8 @@ class DanmakuSettingsController extends GetxController {
       'markedDanmakuUsers': List<String>.from(danmaku['markedDanmakuUsers'] ?? const <String>[]),
       'showBlockedDanmakuCount': danmaku['showBlockedDanmakuCount'] ?? true,
       'collapseRepeatedShowCount': danmaku['collapseRepeatedShowCount'] ?? true,
+      'showFansMedal': danmaku['showFansMedal'] ?? true,
+      'autoWearFansMedal': danmaku['autoWearFansMedal'] ?? false,
       'giftCardPlatformTheme': danmaku['giftCardPlatformTheme'] ?? true,
       'superChatPlatformTheme': danmaku['superChatPlatformTheme'] ?? true,
       'enablePipDanmaku': danmaku['enablePipDanmaku'] ?? defaultEnablePipDanmaku,
