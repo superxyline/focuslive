@@ -4,17 +4,16 @@
 # 前置（产物已就绪）：
 #   cd nas/server && npm run build     # tsc 编译（含 PURE_LIVE_WEBUI_DIR 静态托管）
 #   cd nas/webui  && npm run build     # vite 构建
-#   node.exe 就绪（默认取 E:/codex/tools/node/node-v20.18.1-win-x64/node.exe，
-#   可用 PORTABLE_NODE env 覆盖）
+#   node.exe 就绪（默认取 PATH 中的 node，可用 PORTABLE_NODE env 覆盖）
 #
-# 产出：E:/codex/focuslive-portable/focus_live_portable/
+# 产出：仓库上级目录 focuslive-portable/focus_live_portable/（可用 PORTABLE_OUT 覆盖）
 #   node/node.exe  server/{dist,node_modules(仅生产依赖)}  webui/  data/  启动.bat  使用说明.txt
 # 启动.bat / 使用说明.txt 由本脚本生成，避免编码问题。
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="${PORTABLE_OUT:-/e/codex/focuslive-portable/focus_live_portable}"
-NODE_EXE="${PORTABLE_NODE:-/e/codex/tools/node/node-v20.18.1-win-x64/node.exe}"
+OUT="${PORTABLE_OUT:-$(cd "$REPO/.." && pwd)/focuslive-portable/focus_live_portable}"
+NODE_EXE="${PORTABLE_NODE:-$(command -v node || true)}"
 PORT="${PORT:-8090}"
 
 [ -f "$NODE_EXE" ] || { echo "node.exe not found: $NODE_EXE"; exit 1; }
@@ -30,7 +29,7 @@ cp -r "$REPO/nas/webui/dist/." "$OUT/webui/"
 
 # 只留生产依赖（去掉 tsx/typescript 等 dev 依赖，54MB -> 约 20MB）
 if [ -d "$REPO/nas/server" ]; then
-  (cd "$OUT/server" && PATH="/e/codex/tools/node/node-v20.18.1-win-x64:$PATH" \
+  (cd "$OUT/server" && PATH="$(dirname "$NODE_EXE"):$PATH" \
     npm prune --omit=dev >/dev/null 2>&1 || echo "warn: npm prune failed (package larger than needed)")
 fi
 

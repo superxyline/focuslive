@@ -66,12 +66,16 @@ app.*.map.json
 # FVM Version Cache
 .fvm/
 
-# 开发内部文档（不对外发布）
+# 开发内部文档与协作配置（不对外发布）
 /HANDOFF_*.md
+/HANDOVER*.md
+/AGENTS.md
+/CLAUDE.md
 /CUSTOM_DEV_SUMMARY.md
 /analyze_out.txt
 /.codex/
-/docs/HANDOVER_*.md
+/.vscode/
+/docs/HANDOVER*.md
 
 # NAS 网页端
 nas/server/node_modules/

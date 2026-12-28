@@ -244,8 +244,6 @@ flutter:
     - assets/icons/
     - assets/icons/esports/
     - assets/webdav/
-    - assets/version.json
-    - assets/releases.json
     - assets/emo/images/huya/
     - assets/emo/images/douyu/
     - assets/emo/images/douyin/

@@ -15,12 +15,11 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 FNOS_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_DIR="${FNOS_DIR}/purelive/app"
-FNPACK="${FNPACK:-/e/codex/tools/fnos/fnpack.exe}"
-NODE_EXE="${PORTABLE_NODE:-/e/codex/tools/node/node-v20.18.1-win-x64/node.exe}"
+FNPACK="${FNPACK:-$(command -v fnpack || true)}"
+NODE_EXE="${PORTABLE_NODE:-$(command -v node || true)}"
+[ -n "$NODE_EXE" ] || { echo "node not found; install node or set PORTABLE_NODE"; exit 1; }
+[ -n "$FNPACK" ] || { echo "fnpack not found; install fnpack or set FNPACK"; exit 1; }
 export PATH="$(dirname "$NODE_EXE"):$PATH"
-
-[ -x "$(command -v node)" ] || { echo "node.exe not found: $NODE_EXE"; exit 1; }
-[ -f "$FNPACK" ] || { echo "fnpack not found: $FNPACK"; exit 1; }
 
 # ---- 1. 构建(缺才建) ----------------------------------------------------
 if [ ! -f "$REPO/nas/server/dist/index.js" ]; then

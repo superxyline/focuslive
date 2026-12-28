@@ -69,7 +69,7 @@ class LanDiscoveryService extends GetxService {
   String _subnetBroadcast = '';
   int _announceCount = 0;
 
-  /// 取本机私有 IPv4 并推导子网定向广播地址（如 192.168.31.255）。
+  /// 取本机私有 IPv4 并推导子网定向广播地址（如 192.168.1.255）。
   /// 255.255.255.255 全局广播在部分 ROM 上直接 EPERM，定向广播可用。
   /// 双卡设备会同时有 Wi-Fi（192.168.x）与蜂窝（10.x）接口——蜂窝网段的
   /// 广播永远到不了局域网，必须优先选 wlan 接口，其次 192.168 段。

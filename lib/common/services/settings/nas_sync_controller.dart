@@ -15,7 +15,7 @@ import 'package:pure_live/common/services/settings/cookie_settings_controller.da
 class NasSyncController extends GetxController {
   static NasSyncController get to => Get.find<NasSyncController>();
 
-  /// NAS Web 地址，如 http://192.168.31.26:8090
+  /// NAS Web 地址，如 http://192.168.1.10:8090
   final RxString serverAddress = hiveString('nasServerAddress', '');
 
   /// 关注变更后自动推送
