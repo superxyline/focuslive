@@ -128,8 +128,9 @@ class FontSettingsController extends GetxController {
   }
 
   void refreshSystemTheme() {
-    final theme = MyTheme(primaryColor: Get.theme.primaryColor);
-    Get.changeTheme(Get.isDarkMode ? theme.darkThemeData : theme.lightThemeData);
+    // 字体/字号变更后统一走 MyTheme.applyTheme：带缓存与幂等判断，
+    // 明暗两套主题一起更新，重复调用不会触发多余重建。
+    MyTheme.applyTheme();
     // 主题刷新后同步系统栏图标亮度（状态栏/导航栏依旧透明）。
     MobileManager.setStatusBarStyle(isDarkTheme: Get.isDarkMode);
   }

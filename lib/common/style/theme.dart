@@ -1,3 +1,4 @@
+import 'package:flutter/scheduler.dart';
 import 'package:pure_live/common/index.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -7,7 +8,7 @@ class MyTheme {
 
   MyTheme({this.primaryColor, this.colorScheme}) : assert(colorScheme == null || primaryColor == null);
 
-  /// Web 端中文字体加载状态：加载完成后触发主题重建（在 main.dart 的 Obx 作用域内读取）。
+  /// Web 端中文字体加载状态：加载完成后需要重算主题（MyApp 监听它并调用 [applyTheme]）。
   static final loaded = false.obs;
 
   static const FontWeight regular = FontWeight.w400;
@@ -15,8 +16,159 @@ class MyTheme {
   static const FontWeight semiBold = FontWeight.w600;
   static const FontWeight bold = FontWeight.w700;
 
-  ThemeData get lightThemeData => _buildTheme(Brightness.light);
-  ThemeData get darkThemeData => _buildTheme(Brightness.dark);
+  // ---------------------------------------------------------------------------
+  // 主题缓存
+  //
+  // ThemeData 的构建（ColorScheme.fromSeed、TextTheme、各子主题）不便宜；以前
+  // main.dart 的 Obx 里任何设置变化都会把明/暗两套 ThemeData 重算一遍。这里按
+  // 「影响主题的全部输入」做缓存：输入不变直接返回同一个 ThemeData 实例
+  // （MaterialApp / AnimatedTheme 走 identical 快速路径），只有真正改了颜色、
+  // 字体或字号才重新构建。
+  // ---------------------------------------------------------------------------
+
+  static ThemeData? _lightCache;
+  static String? _lightCacheKey;
+  static ThemeData? _darkCache;
+  static String? _darkCacheKey;
+
+  /// 壁纸占据画布时页面 scaffold 底色需要透明（由 MyApp 监听 BackgroundController 维护）。
+  static bool wallpaperActive = false;
+
+  /// 系统动态取色（Material You）当前拿到的明/暗配色，由 MyApp 的 DynamicColorBuilder 更新。
+  static ColorScheme? _dynamicLight;
+  static ColorScheme? _dynamicDark;
+
+  /// 最近一次推送给 GetMaterialApp 的主题与模式，用于幂等判断，避免重复触发 GetRoot 重建。
+  static ThemeData? _appliedLight;
+  static ThemeData? _appliedDark;
+  static ThemeMode? _appliedMode;
+
+  static final Expando<ThemeData> _transparentScaffoldCache = Expando<ThemeData>();
+
+  ThemeData get lightThemeData => _cachedTheme(Brightness.light);
+  ThemeData get darkThemeData => _cachedTheme(Brightness.dark);
+
+  ThemeData _cachedTheme(Brightness brightness) {
+    final font = SettingsService.to.font;
+    final fontFamily = _resolveFontFamily(
+      font.fontFamilyName.v,
+      font.fontList.map((e) => e.id).toList(),
+    );
+    final fontSizeBodySmall = font.fontSizeBodySmall.v;
+    final fontSizeBodyMedium = font.fontSizeBodyMedium.v;
+    final fontSizeBodyLarge = font.fontSizeBodyLarge.v;
+    final fontSizeTitleMedium = font.fontSizeTitleMedium.v;
+    final fontSizeTitleLarge = font.fontSizeTitleLarge.v;
+
+    final key = [
+      brightness == Brightness.dark ? 'd' : 'l',
+      primaryColor?.toARGB32() ?? 0,
+      colorScheme?.hashCode ?? 0,
+      fontFamily ?? '',
+      fontSizeBodySmall,
+      fontSizeBodyMedium,
+      fontSizeBodyLarge,
+      fontSizeTitleMedium,
+      fontSizeTitleLarge,
+    ].join('|');
+
+    if (brightness == Brightness.light) {
+      if (_lightCache != null && _lightCacheKey == key) return _lightCache!;
+    } else {
+      if (_darkCache != null && _darkCacheKey == key) return _darkCache!;
+    }
+
+    final theme = _buildTheme(
+      brightness,
+      fontFamily: fontFamily,
+      fontSizeBodySmall: fontSizeBodySmall,
+      fontSizeBodyMedium: fontSizeBodyMedium,
+      fontSizeBodyLarge: fontSizeBodyLarge,
+      fontSizeTitleMedium: fontSizeTitleMedium,
+      fontSizeTitleLarge: fontSizeTitleLarge,
+    );
+
+    if (brightness == Brightness.light) {
+      _lightCache = theme;
+      _lightCacheKey = key;
+    } else {
+      _darkCache = theme;
+      _darkCacheKey = key;
+    }
+    return theme;
+  }
+
+  /// 壁纸占据画布时的透明 scaffold 主题副本（按 base 实例缓存，只 copy 一次）。
+  static ThemeData transparentScaffold(ThemeData base) {
+    return _transparentScaffoldCache[base] ??= base.copyWith(scaffoldBackgroundColor: Colors.transparent);
+  }
+
+  /// 更新系统动态取色结果（MyApp 的 DynamicColorBuilder 回调里调用）。
+  static void setDynamicSchemes(ColorScheme? light, ColorScheme? dark) {
+    _dynamicLight = light;
+    _dynamicDark = dark;
+  }
+
+  /// 按当前设置计算明/暗两套主题（命中缓存时返回同一实例）。
+  static (ThemeData light, ThemeData dark) computeThemes() {
+    final themeSettings = SettingsService.to.theme;
+    final useDynamic = themeSettings.enableDynamicTheme.v && _dynamicLight != null && _dynamicDark != null;
+
+    ThemeData lightBase;
+    ThemeData darkBase;
+    if (useDynamic) {
+      lightBase = MyTheme(colorScheme: _dynamicLight!.harmonized()).lightThemeData;
+      darkBase = MyTheme(colorScheme: _dynamicDark!.harmonized()).darkThemeData;
+    } else {
+      final color = HexColor(themeSettings.themeColorSwitch.v);
+      lightBase = MyTheme(primaryColor: color).lightThemeData;
+      darkBase = MyTheme(primaryColor: color).darkThemeData;
+    }
+    if (wallpaperActive) {
+      lightBase = transparentScaffold(lightBase);
+      darkBase = transparentScaffold(darkBase);
+    }
+    return (lightBase, darkBase);
+  }
+
+  /// 首帧构建 GetMaterialApp 后记录已经生效的主题，避免随后重复触发 changeTheme。
+  static void seedApplied(ThemeData light, ThemeData dark, ThemeMode mode) {
+    _appliedLight = light;
+    _appliedDark = dark;
+    _appliedMode = mode;
+  }
+
+  /// 把当前设置对应的主题推送给 GetMaterialApp。
+  ///
+  /// 只在主题实例或模式真正变化时才调用 Get.changeTheme / changeThemeMode，
+  /// 重复调用（多个设置同时变化、监听器与显式调用叠加）不会引起多余重建。
+  static void applyTheme() {
+    // GetRoot 尚未挂载（启动早期）时跳过，首帧会按当前设置直接构建主题。
+    try {
+      if (Get.context == null) return;
+    } catch (_) {
+      return;
+    }
+    // 构建/布局阶段不能触发 Get.changeTheme（会 markNeedsBuild），推迟到帧后。
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => applyTheme());
+      return;
+    }
+    final (light, dark) = computeThemes();
+    if (!identical(_appliedLight, light)) {
+      _appliedLight = light;
+      Get.changeTheme(light);
+    }
+    if (!identical(_appliedDark, dark)) {
+      _appliedDark = dark;
+      Get.changeTheme(dark);
+    }
+    final mode = SettingsService.to.theme.themeMode;
+    if (_appliedMode != mode) {
+      _appliedMode = mode;
+      Get.changeThemeMode(mode);
+    }
+  }
 
   String? _resolveFontFamily(String selectedName, List<String> customFonts) {
     if (customFonts.contains(selectedName)) {
@@ -35,43 +187,54 @@ class MyTheme {
     return null;
   }
 
-  TextTheme _buildTextTheme({required TextTheme base, required String? fontFamily}) {
+  TextTheme _buildTextTheme({
+    required TextTheme base,
+    required String? fontFamily,
+    required double fontSizeBodySmall,
+    required double fontSizeBodyMedium,
+    required double fontSizeBodyLarge,
+    required double fontSizeTitleMedium,
+    required double fontSizeTitleLarge,
+  }) {
     final localized = fontFamily != null ? base.apply(fontFamily: fontFamily) : base;
 
     TextStyle scale(TextStyle? style, double target) {
       return (style ?? const TextStyle()).copyWith(fontSize: target);
     }
 
-    final font = SettingsService.to.font;
-
     return localized.copyWith(
-      displayLarge: scale(localized.displayLarge, font.fontSizeBodySmall.v * 4.75),
-      displayMedium: scale(localized.displayMedium, font.fontSizeBodySmall.v * 3.75),
-      displaySmall: scale(localized.displaySmall, font.fontSizeBodySmall.v * 3.0),
+      displayLarge: scale(localized.displayLarge, fontSizeBodySmall * 4.75),
+      displayMedium: scale(localized.displayMedium, fontSizeBodySmall * 3.75),
+      displaySmall: scale(localized.displaySmall, fontSizeBodySmall * 3.0),
 
-      headlineLarge: scale(localized.headlineLarge, font.fontSizeTitleLarge.v * 1.6),
-      headlineMedium: scale(localized.headlineMedium, font.fontSizeTitleLarge.v * 1.4),
-      headlineSmall: scale(localized.headlineSmall, font.fontSizeTitleLarge.v * 1.2),
+      headlineLarge: scale(localized.headlineLarge, fontSizeTitleLarge * 1.6),
+      headlineMedium: scale(localized.headlineMedium, fontSizeTitleLarge * 1.4),
+      headlineSmall: scale(localized.headlineSmall, fontSizeTitleLarge * 1.2),
 
-      titleLarge: scale(localized.titleLarge, font.fontSizeTitleLarge.v).copyWith(fontWeight: semiBold),
-      titleMedium: scale(localized.titleMedium, font.fontSizeTitleMedium.v).copyWith(fontWeight: medium),
-      titleSmall: scale(localized.titleSmall, font.fontSizeBodyLarge.v).copyWith(fontWeight: medium),
+      titleLarge: scale(localized.titleLarge, fontSizeTitleLarge).copyWith(fontWeight: semiBold),
+      titleMedium: scale(localized.titleMedium, fontSizeTitleMedium).copyWith(fontWeight: medium),
+      titleSmall: scale(localized.titleSmall, fontSizeBodyLarge).copyWith(fontWeight: medium),
 
-      bodyLarge: scale(localized.bodyLarge, font.fontSizeBodyLarge.v),
-      bodyMedium: scale(localized.bodyMedium, font.fontSizeBodyMedium.v),
-      bodySmall: scale(localized.bodySmall, font.fontSizeBodySmall.v),
+      bodyLarge: scale(localized.bodyLarge, fontSizeBodyLarge),
+      bodyMedium: scale(localized.bodyMedium, fontSizeBodyMedium),
+      bodySmall: scale(localized.bodySmall, fontSizeBodySmall),
 
-      labelLarge: scale(localized.labelLarge, font.fontSizeBodyMedium.v).copyWith(fontWeight: medium),
-      labelMedium: scale(localized.labelMedium, font.fontSizeBodySmall.v),
-      labelSmall: scale(localized.labelSmall, font.fontSizeBodySmall.v - 1),
+      labelLarge: scale(localized.labelLarge, fontSizeBodyMedium).copyWith(fontWeight: medium),
+      labelMedium: scale(localized.labelMedium, fontSizeBodySmall),
+      labelSmall: scale(localized.labelSmall, fontSizeBodySmall - 1),
     );
   }
 
-  ThemeData _buildTheme(Brightness brightness) {
+  ThemeData _buildTheme(
+    Brightness brightness, {
+    required String? fontFamily,
+    required double fontSizeBodySmall,
+    required double fontSizeBodyMedium,
+    required double fontSizeBodyLarge,
+    required double fontSizeTitleMedium,
+    required double fontSizeTitleLarge,
+  }) {
     final bool isDark = brightness == Brightness.dark;
-
-    final customFonts = SettingsService.to.font.fontList.map((e) => e.id).toList();
-    final fontFamily = _resolveFontFamily(SettingsService.to.font.fontFamilyName.v, customFonts);
 
     ColorScheme? scheme = colorScheme;
     if (isDark && scheme != null) {
@@ -79,7 +242,15 @@ class MyTheme {
     }
 
     final baseTextTheme = isDark ? ThemeData.dark().textTheme : ThemeData.light().textTheme;
-    final textTheme = _buildTextTheme(base: baseTextTheme, fontFamily: fontFamily);
+    final textTheme = _buildTextTheme(
+      base: baseTextTheme,
+      fontFamily: fontFamily,
+      fontSizeBodySmall: fontSizeBodySmall,
+      fontSizeBodyMedium: fontSizeBodyMedium,
+      fontSizeBodyLarge: fontSizeBodyLarge,
+      fontSizeTitleMedium: fontSizeTitleMedium,
+      fontSizeTitleLarge: fontSizeTitleLarge,
+    );
 
     final baseTheme = ThemeData(
       useMaterial3: true,
@@ -93,13 +264,6 @@ class MyTheme {
 
     return baseTheme.copyWith(
       splashFactory: NoSplash.splashFactory,
-      appBarTheme: AppBarTheme(
-        elevation: 0.0,
-        scrolledUnderElevation: 0.0,
-        surfaceTintColor: Colors.transparent,
-        centerTitle: true,
-        titleTextStyle: textTheme.titleLarge?.copyWith(fontWeight: semiBold),
-      ),
       tabBarTheme: TabBarThemeData(
         dividerColor: Colors.transparent,
         indicatorSize: TabBarIndicatorSize.label,
@@ -161,6 +325,14 @@ class MyTheme {
         titleTextStyle: textTheme.titleLarge?.copyWith(fontWeight: semiBold),
         contentTextStyle: textTheme.bodyMedium,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      ),
+      // 全局统一覆盖（原先在 main.dart 每次 build 里 copyWith，现随主题一起缓存）
+      appBarTheme: const AppBarTheme(surfaceTintColor: Colors.transparent),
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: <TargetPlatform, PageTransitionsBuilder>{
+          TargetPlatform.android: ZoomPageTransitionsBuilder(),
+          TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+        },
       ),
     );
   }

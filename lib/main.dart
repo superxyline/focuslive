@@ -4,7 +4,6 @@ import 'package:pure_live/modules/backup/lan_sync_confirm.dart';
 import 'package:flutter/services.dart';
 import 'package:pure_live/common/index.dart';
 import 'package:pure_live/routes/app_navigation.dart';
-import 'package:pure_live/common/consts/app_consts.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:pure_live/common/global/initialized.dart';
 import 'package:pure_live/player/utils/player_consts.dart';
@@ -104,9 +103,44 @@ class MyApp extends StatefulWidget {
 
 class _MyAppState extends State<MyApp> {
   StreamSubscription<bool>? _wallpaperHandoffSub;
+
+  /// 主题相关设置的监听器：设置变化时只重算/推送主题，不重建整个 App。
+  final List<Worker> _themeWorkers = <Worker>[];
+  bool _seededAppliedTheme = false;
+  ColorScheme? _seenDynamicLight;
+  ColorScheme? _seenDynamicDark;
+
+  /// 启动时读一次即可：initialRoute 只在首次构建生效，不需要让整棵树订阅它。
+  late final bool _showSplashOnStart;
+
   @override
   void initState() {
     super.initState();
+    final settings = SettingsService.to;
+    _showSplashOnStart = settings.app.showSplashPage.v;
+
+    // 壁纸占据画布时 scaffold 需透明：状态同步给主题层，变化时重新推送主题。
+    final background = BackgroundController.to;
+    MyTheme.wallpaperActive = background.occupiesCanvas.value;
+    _themeWorkers.addAll([
+      everAll([
+        settings.theme.themeColorSwitch,
+        settings.theme.enableDynamicTheme,
+        settings.theme.themeModeName,
+        settings.font.fontSizeBodySmall,
+        settings.font.fontSizeBodyMedium,
+        settings.font.fontSizeBodyLarge,
+        settings.font.fontSizeTitleMedium,
+        settings.font.fontSizeTitleLarge,
+        settings.font.fontFamilyName,
+        MyTheme.loaded,
+      ], (_) => _applyTheme()),
+      ever(background.occupiesCanvas, (value) {
+        MyTheme.wallpaperActive = value;
+        _applyTheme();
+      }),
+    ]);
+
     unawaited(initGlobalPlayer().then((_) {
       // 视频壁纸与直播流不能共享解码器：播放期间挂起壁纸播放（引擎为准，
       // 与路由栈无关——房间退出/悬浮窗内直播仍在播）。
@@ -187,8 +221,17 @@ class _MyAppState extends State<MyApp> {
     await GlobalPlayerService.instance.initialize(defaultEngine: defaultEngine);
   }
 
+  void _applyTheme() {
+    if (!mounted) return;
+    MyTheme.applyTheme();
+  }
+
   @override
   void dispose() {
+    for (final worker in _themeWorkers) {
+      worker.dispose();
+    }
+    _themeWorkers.clear();
     unawaited(GlobalPlayerService.instance.dispose());
     super.dispose();
   }
@@ -197,75 +240,54 @@ class _MyAppState extends State<MyApp> {
   Widget build(BuildContext context) {
     return DynamicColorBuilder(
       builder: (ColorScheme? lightDynamic, ColorScheme? darkDynamic) {
-        return Obx(() {
-          final themeColor = HexColor(SettingsService.to.theme.themeColorSwitch.v);
-          final showSplashPage = SettingsService.to.app.showSplashPage.v;
-          final currentFactor = SettingsService.to.font.textScaleFactor.v;
+        // 动态取色结果由 MyTheme 统一持有，供 applyTheme 在任意设置变化时复用。
+        MyTheme.setDynamicSchemes(lightDynamic, darkDynamic);
+        final dynamicChanged =
+            !identical(lightDynamic, _seenDynamicLight) || !identical(darkDynamic, _seenDynamicDark);
+        _seenDynamicLight = lightDynamic;
+        _seenDynamicDark = darkDynamic;
+        final themeMode = SettingsService.to.theme.themeMode;
+        final (lightTheme, darkTheme) = MyTheme.computeThemes();
+        if (!_seededAppliedTheme) {
+          _seededAppliedTheme = true;
+          MyTheme.seedApplied(lightTheme, darkTheme, themeMode);
+        } else if (dynamicChanged && (lightDynamic != null || darkDynamic != null)) {
+          // 动态取色异步到达：GetRoot 只读首次 config，需在帧后把新主题推给 GetX。
+          WidgetsBinding.instance.addPostFrameCallback((_) => _applyTheme());
+        }
 
-          ThemeData lightTheme;
-          ThemeData darkTheme;
-
-          if (SettingsService.to.theme.enableDynamicTheme.v && lightDynamic != null && darkDynamic != null) {
-            lightTheme = MyTheme(colorScheme: lightDynamic.harmonized()).lightThemeData;
-            darkTheme = MyTheme(colorScheme: darkDynamic.harmonized()).darkThemeData;
-          } else {
-            lightTheme = MyTheme(primaryColor: themeColor).lightThemeData;
-            darkTheme = MyTheme(primaryColor: themeColor).darkThemeData;
-          }
-
-          // 壁纸由 AppBackgroundLayer 画在导航器之下：占据画布时页面
-          // scaffold 底色透明（GetX 只在启动读 theme:，运行时切换要在这里重建）。
-          final wallpaperOwnsCanvas = BackgroundController.to.occupiesCanvas.value;
-          if (wallpaperOwnsCanvas) {
-            lightTheme = lightTheme.copyWith(scaffoldBackgroundColor: Colors.transparent);
-            darkTheme = darkTheme.copyWith(scaffoldBackgroundColor: Colors.transparent);
-          }
-
-          return GetMaterialApp(
-            title: i18n('app_name'),
-            debugShowCheckedModeBanner: false,
-            themeMode: AppConsts.themeModes[SettingsService.to.theme.themeModeName.v]!,
-            theme: lightTheme.copyWith(
-              appBarTheme: const AppBarTheme(surfaceTintColor: Colors.transparent),
-              pageTransitionsTheme: const PageTransitionsTheme(
-                builders: <TargetPlatform, PageTransitionsBuilder>{
-                  TargetPlatform.android: ZoomPageTransitionsBuilder(),
-                  TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
-                },
-              ),
-            ),
-            darkTheme: darkTheme.copyWith(
-              appBarTheme: const AppBarTheme(surfaceTintColor: Colors.transparent),
-              pageTransitionsTheme: const PageTransitionsTheme(
-                builders: <TargetPlatform, PageTransitionsBuilder>{
-                  TargetPlatform.android: ZoomPageTransitionsBuilder(),
-                  TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
-                },
-              ),
-            ),
-            locale: context.locale,
-            navigatorObservers: [FlutterSmartDialog.observer, BackButtonObserver()],
-            builder: FlutterSmartDialog.init(
-              builder: (context, child) {
-                final Widget resultWidget = child ?? const SizedBox.shrink();
+        return GetMaterialApp(
+          title: i18n('app_name'),
+          debugShowCheckedModeBanner: false,
+          themeMode: themeMode,
+          theme: lightTheme,
+          darkTheme: darkTheme,
+          locale: context.locale,
+          navigatorObservers: [FlutterSmartDialog.observer, BackButtonObserver()],
+          builder: FlutterSmartDialog.init(
+            builder: (context, child) {
+              final Widget resultWidget = child ?? const SizedBox.shrink();
+              // 文字缩放只影响 MediaQuery：单独订阅，拖字号时不再重建 GetMaterialApp。
+              return Obx(() {
+                final currentFactor = SettingsService.to.font.textScaleFactor.v;
                 return MediaQuery(
                   data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(currentFactor)),
                   child: resultWidget,
                 );
-              },
-            ),
-            supportedLocales: context.supportedLocales,
-            localizationsDelegates: context.localizationDelegates,
-            initialRoute: showSplashPage ? RoutePath.kSplash : RoutePath.kInitial,
-            defaultTransition: Transition.native,
-            routingCallback: (routing) {
-              if (routing != null) {
-                RouteObserverController.to.updateRoute(routing.current);
-              }
+              });
             },
-            getPages: AppPages.routes,
-          );
-        });
+          ),
+          supportedLocales: context.supportedLocales,
+          localizationsDelegates: context.localizationDelegates,
+          initialRoute: _showSplashOnStart ? RoutePath.kSplash : RoutePath.kInitial,
+          defaultTransition: Transition.native,
+          routingCallback: (routing) {
+            if (routing != null) {
+              RouteObserverController.to.updateRoute(routing.current);
+            }
+          },
+          getPages: AppPages.routes,
+        );
       },
     );
   }

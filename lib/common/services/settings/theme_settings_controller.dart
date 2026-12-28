@@ -32,16 +32,14 @@ class ThemeSettingsController extends GetxController {
 
   void changeThemeMode(String mode) {
     themeModeName.v = mode;
-    Get.changeThemeMode(themeMode);
+    MyTheme.applyTheme();
     // 切换明暗主题后同步系统栏图标亮度（状态栏/导航栏依旧透明）。
     MobileManager.setStatusBarStyle(isDarkTheme: Get.isDarkMode);
   }
 
   void changeThemeColorSwitch(String hex) {
-    final color = HexColor(hex);
-    final t = MyTheme(primaryColor: color);
-    Get.changeTheme(t.lightThemeData);
-    Get.changeTheme(t.darkThemeData);
+    themeColorSwitch.v = hex;
+    MyTheme.applyTheme();
   }
 
   void changeLanguage(String v) {

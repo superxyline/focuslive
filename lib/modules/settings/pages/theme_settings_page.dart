@@ -145,11 +145,7 @@ class ThemeSettingsPage extends GetView<SettingsService> {
       color: HexColor(SettingsService.to.theme.themeColorSwitch.v),
       onColorChanged: (Color color) {
         SettingsService.to.theme.themeColorSwitch.v = color.hex;
-        var themeColor = color;
-        var lightTheme = MyTheme(primaryColor: themeColor).lightThemeData;
-        var darkTheme = MyTheme(primaryColor: themeColor).darkThemeData;
-        Get.changeTheme(lightTheme);
-        Get.changeTheme(darkTheme);
+        MyTheme.applyTheme();
       },
       width: 40,
       height: 40,
