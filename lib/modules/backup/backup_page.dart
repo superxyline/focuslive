@@ -405,9 +405,11 @@ class _BackupPageState extends State<BackupPage> {
                 icon: Remix.file_text_line,
                 title: i18n("enable_local_log"),
                 subtitle: i18n("enable_local_log_desc"),
-                trailing: Switch(
-                  value: logController.storedEnableLog.v,
-                  onChanged: (val) => logController.storedEnableLog.v = val,
+                trailing: Obx(
+                  () => Switch(
+                    value: logController.storedEnableLog.v,
+                    onChanged: (val) => logController.storedEnableLog.v = val,
+                  ),
                 ),
                 onTap: () => logController.storedEnableLog.v = !logController.storedEnableLog.v,
               ),

@@ -5,10 +5,14 @@ import 'package:pure_live/common/services/utils/hive_rx.dart';
 
 class LogController extends GetxController {
   static LogController get to => Get.find<LogController>();
-  final RxString serverAddress = hiveString('user_log_address', '');
-  final RxInt serverPort = hiveInt('user_log_port', 0);
 
-  final RxBool storedEnableLog = false.obs;
+  /// 日志 HTTP 服务地址/端口：每次启动重新绑定随机端口，只保存在内存里，
+  /// 不持久化（否则重启后会把上一次的失效端口显示成「查看日志」链接）。
+  final RxString serverAddress = ''.obs;
+  final RxInt serverPort = 0.obs;
+
+  /// 本地日志开关：持久化保存，重启后仍保持开启并在启动时自动恢复日志服务。
+  final RxBool storedEnableLog = hiveBool('storedEnableLog', false);
 
   static Function(Level, String)? onPrintLog;
 

@@ -277,15 +277,38 @@ class Log {
       await _logFileWriter!.init();
       await startLogServer();
     } else {
-      _logFileWriter?.close();
-      _logFileWriter = null;
       stopLogServer();
+      // 关闭日志后清掉服务信息，避免「查看日志」链接残留成失效地址
+      if (Get.isRegistered<LogController>()) {
+        LogController.to.updateServerInfo('', 0);
+      }
     }
   }
 
   static void writeLog(Object content, [Level level = Level.info]) {
-    if (!LogController.to.enableLog || _logFileWriter == null) return;
+    if (!LogController.to.enableLog) return;
     _logFileWriter?.write("[${level.name.toUpperCase()}] $_currentTime：$content");
+    // release 构建下 addDebugLog 不收集日志，浏览器日志页会空白；
+    // 开启本地日志时同步写入内存列表，保证「在浏览器中查看日志」可用。
+    if (kReleaseMode) {
+      _appendMemoryLog('$content', _levelColor(level));
+    }
+  }
+
+  static const int _maxMemoryLogs = 2000;
+
+  static Color _levelColor(Level level) {
+    if (level == Level.error || level == Level.fatal) return Colors.red;
+    if (level == Level.warning) return Colors.pink;
+    if (level == Level.debug || level == Level.trace) return Colors.orange;
+    return Colors.blue;
+  }
+
+  static void _appendMemoryLog(String content, Color? color) {
+    _allLogs.add(DebugLogModel(DateTime.now(), content, color: color));
+    if (_allLogs.length > _maxMemoryLogs) {
+      _allLogs.removeRange(0, _allLogs.length - _maxMemoryLogs);
+    }
   }
 
   static void addDebugLog(String content, [Color? color]) {
@@ -296,7 +319,7 @@ class Log {
       processedContent = content.split("\n").join('\n💡 ');
     }
 
-    _allLogs.add(DebugLogModel(DateTime.now(), processedContent, color: color));
+    _appendMemoryLog(processedContent, color);
   }
 
   static final Logger logger = Logger(
