@@ -90,14 +90,16 @@ Future<void> showRoomTimerDialog(BuildContext context, LivePlayController contro
         );
       }),
       actions: [
-        if (controller.state.value.ui.closeTimeFlag)
-          TextButton(
+        Obx(() {
+          if (!controller.state.value.ui.closeTimeFlag) return const SizedBox.shrink();
+          return TextButton(
             onPressed: () {
               stopRoomPlaybackTimer(controller, showToast: false);
               Navigator.of(context).pop();
             },
             child: Text(i18n('room_playback_timer_stop')),
-          ),
+          );
+        }),
         TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(i18n('cancel'))),
         FilledButton(
           onPressed: () {
